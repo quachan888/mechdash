@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Plus, Upload, Copy, Trash2, Pencil } from 'lucide-react';
+import { Plus, Upload, Copy, Trash2, Pencil, FileText } from 'lucide-react';
 import { Kpi, KpiGrid, Segmented } from '@/components/kpi';
 import { auditTotals, type AuditRow, type AuditStatus } from '@/lib/paycheck-audit';
 import { addDays, fmtKey, fmtShort } from '@/lib/dates';
@@ -32,6 +32,9 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
   const [saving, setSaving] = useState(false);
   const [noteEdit, setNoteEdit] = useState<{ id: string; value: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  const [stub, setStub] = useState<{ name: string; warnings: string[]; updating: boolean } | null>(null);
 
   const t = useMemo(() => auditTotals(rows), [rows]);
   const shown = rows.filter((r) => filter === 'all' || (filter === 'off' ? r.status === 'under' || r.status === 'over' : r.status === filter));
@@ -55,6 +58,7 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
       if (!res.ok) throw new Error(data?.error ?? 'Save failed');
       toast.success('Paycheck saved');
       setForm(null);
+      setStub(null);
       router.refresh();
     } catch (err: any) {
       toast.error(err.message);
@@ -87,6 +91,43 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
     router.refresh();
   }
 
+  /** Read a pay stub PDF on the server and fill the form with what it found. Nothing is saved until Save. */
+  async function readStub(file: File | undefined) {
+    if (pdfRef.current) pdfRef.current.value = '';
+    if (!file) return;
+    setReading(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch('/api/paychecks/parse-pdf', { method: 'POST', body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? 'Could not read that PDF');
+      const f = data.fields ?? {};
+      const str = (v: unknown) => (v == null ? '' : String(v));
+      const money = (v: unknown) => (typeof v === 'number' ? v.toFixed(2) : '');
+      setForm({
+        ...EMPTY_FORM,
+        id: data.existing?.id ?? '',
+        paycheckDate: str(f.paycheckDate),
+        checkNumber: str(f.checkNumber),
+        periodStart: str(f.periodStart),
+        periodEnd: str(f.periodEnd),
+        hoursReceived: str(f.hoursReceived),
+        grossPay: money(f.grossPay),
+        deductions: money(f.deductions),
+        withholdings: money(f.withholdings),
+        netPay: money(f.netPay),
+        notes: data.existing?.notes ?? '',
+      });
+      setStub({ name: file.name, warnings: data.warnings ?? [], updating: Boolean(data.existing) });
+      toast.success('Pay stub read. Check the numbers, then Save.');
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setReading(false);
+    }
+  }
+
   async function copyCsv() {
     const h = 'check_date,check_no,period_start,period_end,hours_paid,tekmetric_hours,diff_hours,should_be,gross,diff,deductions,withholdings,net,status,notes';
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -101,7 +142,8 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
     }
   }
 
-  const edit = (r: AuditRow) =>
+  const edit = (r: AuditRow) => {
+    setStub(null);
     setForm({
       id: r.id,
       paycheckDate: r.checkDay,
@@ -115,6 +157,7 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
       netPay: String(r.netPay),
       notes: r.notes ?? '',
     });
+  };
 
   return (
     <div className="space-y-5 p-3 sm:p-6">
@@ -124,9 +167,13 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
           <p className="text-sm text-slate-500">Tekmetric hours = billed hours on ROs completed inside each pay period (Sun–Sat)</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => setForm({ ...EMPTY_FORM })} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#f5a524] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_rgba(245,165,36,0.35)]">
+          <button onClick={() => { setStub(null); setForm({ ...EMPTY_FORM }); }} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#f5a524] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_rgba(245,165,36,0.35)]">
             <Plus className="h-4 w-4" /> Log paycheck
           </button>
+          <button onClick={() => pdfRef.current?.click()} disabled={reading} className="inline-flex h-10 items-center gap-1.5 rounded-full border bg-white px-4 text-sm font-semibold disabled:opacity-60">
+            <FileText className="h-4 w-4" /> {reading ? 'Reading…' : 'Upload pay stub (PDF)'}
+          </button>
+          <input ref={pdfRef} type="file" accept=".pdf,application/pdf" className="hidden" onChange={(e) => readStub(e.target.files?.[0])} />
           <button onClick={() => fileRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border bg-white px-4 text-sm font-semibold">
             <Upload className="h-4 w-4" /> Import CSV
           </button>
@@ -148,7 +195,14 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
 
       {form && (
         <form onSubmit={save} className="rounded-md bg-white p-5 shadow-[0_6px_18px_rgba(31,59,99,0.08)]">
-          <h2 className="mb-3 font-medium">{form.id ? 'Edit paycheck' : 'Log a paycheck'}</h2>
+          <h2 className="mb-3 font-medium">{stub ? 'Check the pay stub' : form.id ? 'Edit paycheck' : 'Log a paycheck'}</h2>
+          {stub && (
+            <div className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+              Filled from <b>{stub.name}</b>. Nothing is saved yet: check each field, then Save.
+              {stub.updating && <> Check #{form.checkNumber} is already logged, so saving will <b>update</b> it.</>}
+              {stub.warnings.map((w, i) => <div key={i} className="mt-1">⚠ {w}</div>)}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {(
               [
@@ -180,7 +234,7 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
                       return n;
                     });
                   }}
-                  className="h-10 rounded-md border bg-white px-2.5"
+                  className="h-10 w-full min-w-0 rounded-md border bg-white px-2.5"
                 />
               </label>
             ))}
@@ -188,7 +242,7 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
           <p className="mt-2 text-xs text-slate-500">Leave the pay period empty to use the Sun–Sat week before the check date.</p>
           <div className="mt-3 flex gap-2">
             <button disabled={saving} className="h-10 rounded-full bg-[#f5a524] px-5 text-sm font-semibold text-white">{saving ? 'Saving…' : 'Save paycheck'}</button>
-            <button type="button" onClick={() => setForm(null)} className="h-10 rounded-full border px-5 text-sm font-semibold">Cancel</button>
+            <button type="button" onClick={() => { setForm(null); setStub(null); }} className="h-10 rounded-full border px-5 text-sm font-semibold">Cancel</button>
           </div>
         </form>
       )}
@@ -314,7 +368,7 @@ export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
         <p className="mt-3 text-xs text-slate-500">
           Should be = Tekmetric billed hours in that pay period × the labor rate in effect on each RO&apos;s day (Settings). Diff $ = gross − should be; within $1 counts as a match.
           Back pay, bonuses or holiday pay show up as Overpaid on the check that pays them, so add a note. Small differences can also come from ROs completed late Saturday or re-opened after payroll.
-          Import CSV columns: check_date, check_no, period_start, period_end, hours, gross, deductions, withholdings, net.
+          Upload pay stub (PDF) reads a Paychex stub on this server and fills the form for you to check. Import CSV columns: check_date, check_no, period_start, period_end, hours, gross, deductions, withholdings, net.
         </p>
       </section>
     </div>

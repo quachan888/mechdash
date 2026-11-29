@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { parseDateKey, weekStart, payPeriodStart, periodKey, toKey, addDays, endOfMonth } from '../lib/dates';
 import { rateSchedule, rateOn, parseMoney } from '../lib/pay';
+import { parsePaystub } from '../lib/paystub';
 
 assert.equal(parseDateKey('11/28/2026'), '2026-11-28');
 assert.equal(parseDateKey('1/2/26'), '2026-01-02');
@@ -77,4 +78,40 @@ console.log('audit tests passed');
 import { presetRange } from '../lib/dates';
 assert.deepEqual(presetRange('last_month', '2026-03-31'), ['2026-02-01', '2026-02-28']);
 assert.deepEqual(presetRange('last_week', '2026-11-29'), ['2026-11-16', '2026-11-22']);
+
+// Pay stub parsing (synthetic Paychex-style rows; no real data)
+{
+  const stub = [
+    'SAMPLE SHOP LLC 0000-0000 Payrolls by Paychex, Inc.',
+    'Jane Tech PAY HRS/UNITS',
+    'Hourly 40.5000 50.0000 2025.00 1000.0000 50000.00',
+    'Bonus 100.00',
+    'Pay Period: 3/1/26 to 3/7/26 Total Hours 40.5000 1000.0000',
+    'Check Date: 3/13/26 Check #: 1234 Total Hrs Worked 40.5000 1000.0000',
+    'Gross Earnings 2025.00 50100.00',
+    'NET PAY ALLOCATIONS',
+    'WITHHOLDING DESCRIPTION FILING STATUS CURRENT ($) YTD ($)',
+    'Chkg 001 1500.00 40000.00',
+    'Social Security 125.55 3000.00',
+    'NET PAY 1500.00 40000.00',
+    'TOTAL 375.00 9000.00',
+    'DEDUCTIONS DESCRIPTION CURRENT ($) YTD ($)',
+    'Advance Deducti 50.00',
+    'TOTAL 150.00 1100.00',
+    'NET PAY THIS PERIOD ($) YTD ($)',
+    '1500.00 40000.00',
+  ];
+  const r = parsePaystub(stub);
+  assert.deepEqual(r.fields, {
+    periodStart: '2026-03-01', periodEnd: '2026-03-07', paycheckDate: '2026-03-13', checkNumber: '1234',
+    hoursReceived: 40.5, grossPay: 2025, withholdings: 375, deductions: 150, netPay: 1500,
+  });
+  assert.deepEqual(r.warnings, []);
+  // No current deductions (YTD only) -> 0 with a warning; a net that doesn't add up -> warning.
+  const r2 = parsePaystub(stub.map((l) => (l === 'TOTAL 150.00 1100.00' ? 'TOTAL 1100.00' : l)));
+  assert.equal(r2.fields.deductions, 0);
+  assert.equal(r2.warnings.length, 2);
+  assert.equal(parsePaystub(['hello', 'world']).found, 0);
+}
+
 console.log('range tests passed');
