@@ -36,8 +36,12 @@ if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
   echo "WARNING: Database not reachable after $MAX_RETRIES attempts. Starting server anyway..."
 fi
 
-echo "Applying database schema..."
-npx prisma db push --skip-generate || echo "WARNING: prisma db push failed, but continuing..."
+echo "Applying database migrations..."
+if ! sh ./scripts/migrate.sh; then
+  echo "ERROR: database migration failed. Not starting, so your data is not touched by a half-upgraded app."
+  echo "Restore from a backup or check the log above."
+  exit 1
+fi
 
 echo "Checking if database needs seeding..."
 node -e "

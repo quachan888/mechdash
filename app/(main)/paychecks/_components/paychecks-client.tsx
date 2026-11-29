@@ -1,360 +1,338 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Plus, Save, Trash2, DollarSign, Clock, AlertCircle, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { Bar, BarChart, CartesianGrid, Cell, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Plus, Upload, Copy, Trash2, Pencil } from 'lucide-react';
+import { Kpi, KpiGrid, Segmented } from '@/components/kpi';
+import { auditTotals, type AuditRow, type AuditStatus } from '@/lib/paycheck-audit';
+import { addDays, fmtKey, fmtShort } from '@/lib/dates';
+import { fmtHours, fmtMoney, fmtMoney0 } from '@/lib/pay';
+import { cn } from '@/lib/utils';
 
-interface WeekData {
-  week: number;
-  hours: number;
-}
+type Filter = 'all' | 'under' | 'over' | 'off';
+const STATUS_LABEL: Record<AuditStatus, string> = { under: 'Underpaid', over: 'Overpaid', ok: 'Match', na: 'No Tekmetric data' };
+const STATUS_CLASS: Record<AuditStatus, string> = {
+  under: 'bg-red-50 text-red-700',
+  over: 'bg-green-50 text-green-700',
+  ok: 'bg-slate-100 text-slate-500',
+  na: 'bg-slate-100 text-slate-500',
+};
+const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + fmtMoney(Math.abs(v));
+const signed0 = (v: number) => (v >= 0 ? '+' : '−') + fmtMoney0(Math.abs(v));
 
-interface Paycheck {
-  id: string;
-  weekNumber: number;
-  year: number;
-  paycheckDate: string;
-  grossPay: number;
-  netPay: number;
-  hoursReceived: number;
-  notes: string | null;
-}
+const EMPTY_FORM = { id: '', paycheckDate: '', checkNumber: '', periodStart: '', periodEnd: '', hoursReceived: '', grossPay: '', deductions: '', withholdings: '', netPay: '', notes: '' };
 
-interface Props {
-  weeklyDataByYear: Record<number, WeekData[]>;
-  paychecks: Paycheck[];
-  currentYear: number;
-  availableYears: number[];
-}
-
-function getDateKey(value: string) {
-  const match = value?.match?.(/^(\d{4}-\d{2}-\d{2})/);
-  return match?.[1] ?? '';
-}
-
-function formatDateKey(value: string) {
-  const dateKey = getDateKey(value);
-  if (!dateKey) return '';
-
-  const [year, month, day] = dateKey.split('-');
-  return `${month}/${day}/${year}`;
-}
-
-export default function PaychecksClient({ weeklyDataByYear, paychecks, currentYear, availableYears }: Props) {
+export default function PaychecksClient({ rows }: { rows: AuditRow[] }) {
   const router = useRouter();
-  const [editingWeek, setEditingWeek] = useState<number | null>(null);
-  const [form, setForm] = useState({
-    paycheckDate: '',
-    grossPay: '',
-    netPay: '',
-    hoursReceived: '',
-    notes: '',
-  });
+  const [filter, setFilter] = useState<Filter>('all');
+  const [view, setView] = useState<'diff' | 'both'>('diff');
+  const [form, setForm] = useState<typeof EMPTY_FORM | null>(null);
   const [saving, setSaving] = useState(false);
-  const [year, setYear] = useState(currentYear);
+  const [noteEdit, setNoteEdit] = useState<{ id: string; value: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const weeklyData = useMemo(() => weeklyDataByYear[year] ?? [], [weeklyDataByYear, year]);
-  const yearPaychecks = useMemo(() => (paychecks ?? []).filter(p => p.year === year), [paychecks, year]);
+  const t = useMemo(() => auditTotals(rows), [rows]);
+  const shown = rows.filter((r) => filter === 'all' || (filter === 'off' ? r.status === 'under' || r.status === 'over' : r.status === filter));
+  const chartData = rows
+    .filter((r) => r.covered)
+    .slice()
+    .reverse()
+    .map((r) => ({ label: fmtShort(r.checkDay), diff: r.diff, paid: r.hoursReceived, tek: r.tekHours, status: r.status, row: r }));
 
-  const paycheckMap = useMemo(() => {
-    const m = new Map<number, Paycheck>();
-    yearPaychecks.forEach((p) => m.set(p.weekNumber, p));
-    return m;
-  }, [yearPaychecks]);
-
-  const totalWorkedHours = weeklyData.reduce((s, w) => s + w.hours, 0);
-  const totalGross = yearPaychecks.reduce((s, p) => s + p.grossPay, 0);
-  const totalNet = yearPaychecks.reduce((s, p) => s + p.netPay, 0);
-  const totalPaycheckHours = yearPaychecks.reduce((s, p) => s + p.hoursReceived, 0);
-
-  const openEdit = useCallback((week: number) => {
-    const existing = paycheckMap.get(week);
-    if (existing) {
-      setForm({
-        paycheckDate: getDateKey(existing.paycheckDate),
-        grossPay: String(existing.grossPay ?? ''),
-        netPay: String(existing.netPay ?? ''),
-        hoursReceived: String(existing.hoursReceived ?? ''),
-        notes: existing.notes ?? '',
-      });
-    } else {
-      setForm({ paycheckDate: '', grossPay: '', netPay: '', hoursReceived: '', notes: '' });
-    }
-    setEditingWeek(week);
-  }, [paycheckMap]);
-
-  const handleSave = async () => {
-    if (!editingWeek || !form.paycheckDate) return;
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form) return;
     setSaving(true);
     try {
-      await fetch('/api/paychecks', {
+      const res = await fetch('/api/paychecks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          weekNumber: editingWeek,
-          year,
-          paycheckDate: form.paycheckDate,
-          grossPay: parseFloat(form.grossPay) || 0,
-          netPay: parseFloat(form.netPay) || 0,
-          hoursReceived: parseFloat(form.hoursReceived) || 0,
-          notes: form.notes || null,
-        }),
+        body: JSON.stringify({ ...form, id: form.id || undefined }),
       });
-      setEditingWeek(null);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? 'Save failed');
+      toast.success('Paycheck saved');
+      setForm(null);
       router.refresh();
-    } catch (err) {
-      console.error('Save paycheck error:', err);
+    } catch (err: any) {
+      toast.error(err.message);
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this paycheck entry?')) return;
+  async function saveNote(id: string, notes: string) {
+    setNoteEdit(null);
+    const res = await fetch('/api/paychecks', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, notes }) });
+    if (!res.ok) toast.error('Could not save the note');
+    router.refresh();
+  }
+
+  async function remove(r: AuditRow) {
+    if (!confirm(`Delete check ${r.checkNumber ?? fmtKey(r.checkDay)}?`)) return;
+    const res = await fetch(`/api/paychecks?id=${r.id}`, { method: 'DELETE' });
+    if (!res.ok) toast.error('Delete failed');
+    router.refresh();
+  }
+
+  async function importCsv(file: File | undefined) {
+    if (!file) return;
+    const res = await fetch('/api/paychecks/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csvText: await file.text() }) });
+    const data = await res.json();
+    if (!res.ok) toast.error(data?.error ?? 'Import failed');
+    else toast.success(`Imported ${data.created} new, updated ${data.updated}${data.skipped ? `, skipped ${data.skipped}` : ''}`);
+    if (fileRef.current) fileRef.current.value = '';
+    router.refresh();
+  }
+
+  async function copyCsv() {
+    const h = 'check_date,check_no,period_start,period_end,hours_paid,tekmetric_hours,diff_hours,should_be,gross,diff,deductions,withholdings,net,status,notes';
+    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = rows.map((r) =>
+      [r.checkDay, q(r.checkNumber), r.start, r.end, r.hoursReceived, r.covered ? r.tekHours : '', r.covered ? r.diffHours : '', r.covered ? r.expected : '', r.grossPay, r.covered ? r.diff : '', r.deductions, r.withholdings, r.netPay, STATUS_LABEL[r.status], q(r.notes)].join(',')
+    );
     try {
-      await fetch(`/api/paychecks?id=${id}`, { method: 'DELETE' });
-      router.refresh();
-    } catch (err) {
-      console.error('Delete paycheck error:', err);
+      await navigator.clipboard.writeText([h, ...lines].join('\n'));
+      toast.success('Copied as CSV');
+    } catch {
+      toast.error('Copy was blocked by the browser');
     }
-  };
+  }
+
+  const edit = (r: AuditRow) =>
+    setForm({
+      id: r.id,
+      paycheckDate: r.checkDay,
+      checkNumber: r.checkNumber ?? '',
+      periodStart: r.start,
+      periodEnd: r.end,
+      hoursReceived: String(r.hoursReceived),
+      grossPay: String(r.grossPay),
+      deductions: String(r.deductions),
+      withholdings: String(r.withholdings),
+      netPay: String(r.netPay),
+      notes: r.notes ?? '',
+    });
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+    <div className="space-y-5 p-3 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#1e3a5f]">Paycheck Tracker</h1>
-          <p className="text-muted-foreground text-xs sm:text-sm">Compare worked hours with your paychecks</p>
+          <h1 className="text-xl font-semibold text-[#1b2433] sm:text-2xl">Paychecks vs Tekmetric</h1>
+          <p className="text-sm text-slate-500">Tekmetric hours = billed hours on ROs completed inside each pay period (Sun–Sat)</p>
         </div>
-        {/* Year tabs */}
-        <div className="flex items-center gap-1 flex-wrap">
-          {availableYears.map((yr) => (
-            <button
-              key={yr}
-              onClick={() => setYear(yr)}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                yr === year
-                  ? 'bg-[#1e3a5f] text-white'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              {yr}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setForm({ ...EMPTY_FORM })} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#f5a524] px-4 text-sm font-semibold text-white shadow-[0_4px_10px_rgba(245,165,36,0.35)]">
+            <Plus className="h-4 w-4" /> Log paycheck
+          </button>
+          <button onClick={() => fileRef.current?.click()} className="inline-flex h-10 items-center gap-1.5 rounded-full border bg-white px-4 text-sm font-semibold">
+            <Upload className="h-4 w-4" /> Import CSV
+          </button>
+          <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => importCsv(e.target.files?.[0])} />
+          <button onClick={copyCsv} className="inline-flex h-10 items-center gap-1.5 rounded-full border bg-white px-4 text-sm font-semibold">
+            <Copy className="h-4 w-4" /> Copy CSV
+          </button>
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Card className="shadow-md">
-          <CardContent className="p-3 sm:p-5 flex items-center gap-3 sm:gap-4">
-            <div className="p-2 sm:p-3 rounded-xl bg-sky-100"><Clock className="h-4 w-4 sm:h-5 sm:w-5 text-sky-600" /></div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm text-muted-foreground">Worked Hours</p>
-              <p className="text-base sm:text-xl font-bold">{totalWorkedHours.toFixed(1)}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-md">
-          <CardContent className="p-3 sm:p-5 flex items-center gap-3 sm:gap-4">
-            <div className="p-2 sm:p-3 rounded-xl bg-emerald-100"><DollarSign className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600" /></div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm text-muted-foreground">Total Gross</p>
-              <p className="text-base sm:text-xl font-bold">${totalGross.toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-md">
-          <CardContent className="p-3 sm:p-5 flex items-center gap-3 sm:gap-4">
-            <div className="p-2 sm:p-3 rounded-xl bg-violet-100"><DollarSign className="h-4 w-4 sm:h-5 sm:w-5 text-violet-600" /></div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm text-muted-foreground">Total Net</p>
-              <p className="text-base sm:text-xl font-bold">${totalNet.toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-md">
-          <CardContent className="p-3 sm:p-5 flex items-center gap-3 sm:gap-4">
-            <div className="p-2 sm:p-3 rounded-xl bg-amber-100"><Clock className="h-4 w-4 sm:h-5 sm:w-5 text-amber-600" /></div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm text-muted-foreground">Paycheck Hours</p>
-              <p className="text-base sm:text-xl font-bold">{totalPaycheckHours.toFixed(1)}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <KpiGrid>
+        <Kpi big label="Gross pay" value={fmtMoney0(t.gross)} sub={`${t.checks} paychecks`} />
+        <Kpi label="Net pay" value={fmtMoney0(t.net)} sub="after deductions & taxes" />
+        <Kpi label="Tekmetric says you earned" value={fmtMoney0(t.expected)} sub={`${fmtHours(t.tekHours)} billed hrs × your rate`} />
+        <Kpi label="Paid less than Tekmetric" value={`${t.underCount} checks`} sub={`${fmtMoney0(t.underTotal)} total`} />
+        <Kpi label="Paid more than Tekmetric" value={`${t.overCount} checks`} sub={`${signed0(t.overTotal)} total`} />
+        <Kpi label="Running balance" value={signed0(t.balance)} sub={t.balance >= 0 ? 'paid more than Tekmetric overall' : 'shop owes you overall'} tone={t.balance < -1 ? 'neg' : undefined} />
+      </KpiGrid>
 
-      {/* Difference alert */}
-      {totalWorkedHours > 0 && totalPaycheckHours > 0 && Math.abs(totalWorkedHours - totalPaycheckHours) > 0.5 && (
-        <div className="flex items-center gap-2 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
-          <AlertCircle className="h-4 w-4 flex-shrink-0" />
-          <span>
-            Difference: <strong>{Math.abs(totalWorkedHours - totalPaycheckHours).toFixed(1)} hours</strong>
-            {totalWorkedHours > totalPaycheckHours ? ' (worked more than paid)' : ' (paid more than worked)'}
-          </span>
-        </div>
+      {form && (
+        <form onSubmit={save} className="rounded-md bg-white p-5 shadow-[0_6px_18px_rgba(31,59,99,0.08)]">
+          <h2 className="mb-3 font-medium">{form.id ? 'Edit paycheck' : 'Log a paycheck'}</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {(
+              [
+                ['paycheckDate', 'Check date', 'date', true],
+                ['checkNumber', 'Check #', 'text', false],
+                ['periodStart', 'Pay period start (Sun)', 'date', false],
+                ['periodEnd', 'Pay period end (Sat)', 'date', false],
+                ['hoursReceived', 'Hours paid', 'text', true],
+                ['grossPay', 'Gross $', 'text', true],
+                ['deductions', 'Deductions $', 'text', false],
+                ['withholdings', 'Withholdings $', 'text', false],
+                ['netPay', 'Net pay $', 'text', false],
+                ['notes', 'Note', 'text', false],
+              ] as const
+            ).map(([k, label, type, req]) => (
+              <label key={k} className="grid gap-1 text-[13px]">
+                {label}
+                <input
+                  type={type}
+                  required={req}
+                  inputMode={type === 'text' && k !== 'notes' && k !== 'checkNumber' ? 'decimal' : undefined}
+                  value={form[k]}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setForm((f) => {
+                      if (!f) return f;
+                      const n = { ...f, [k]: v };
+                      if (k === 'periodStart' && v && !f.periodEnd) n.periodEnd = addDays(v, 6);
+                      return n;
+                    });
+                  }}
+                  className="h-10 rounded-md border bg-white px-2.5"
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Leave the pay period empty to use the Sun–Sat week before the check date.</p>
+          <div className="mt-3 flex gap-2">
+            <button disabled={saving} className="h-10 rounded-full bg-[#f5a524] px-5 text-sm font-semibold text-white">{saving ? 'Saving…' : 'Save paycheck'}</button>
+            <button type="button" onClick={() => setForm(null)} className="h-10 rounded-full border px-5 text-sm font-semibold">Cancel</button>
+          </div>
+        </form>
       )}
 
-      {/* Paycheck Table */}
-      <Card className="shadow-md">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm sm:text-base">Weekly Paycheck Breakdown {year}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b-2 border-gray-200">
-                  <th className="text-left py-2 px-2 sm:px-3 font-semibold text-gray-600">Week</th>
-                  <th className="text-right py-2 px-2 sm:px-3 font-semibold text-gray-600">Worked Hrs</th>
-                  <th className="text-center py-2 px-2 sm:px-3 font-semibold text-gray-600 hidden sm:table-cell">Date</th>
-                  <th className="text-right py-2 px-2 sm:px-3 font-semibold text-gray-600">Gross</th>
-                  <th className="text-right py-2 px-2 sm:px-3 font-semibold text-gray-600">Net</th>
-                  <th className="text-right py-2 px-2 sm:px-3 font-semibold text-gray-600 hidden sm:table-cell">PC Hrs</th>
-                  <th className="text-right py-2 px-2 sm:px-3 font-semibold text-gray-600 hidden sm:table-cell">Diff</th>
-                  <th className="text-center py-2 px-2 sm:px-3 font-semibold text-gray-600">Actions</th>
+      <section className="rounded-md bg-white p-5 shadow-[0_6px_18px_rgba(31,59,99,0.08)]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-medium">Paid vs Tekmetric</h2>
+            <p className="text-[13px] text-slate-500">
+              {view === 'diff' ? 'Each bar is one check: gross pay minus what Tekmetric hours × your rate say it should be' : 'Hours on the check vs billed hours in Tekmetric for that pay period'}
+            </p>
+          </div>
+          <Segmented label="Chart" value={view} onChange={setView} options={[{ value: 'diff', label: '$ difference' }, { value: 'both', label: 'Both hours' }]} />
+        </div>
+        <div className="h-[300px]">
+          {chartData.length ? (
+            <ResponsiveContainer width="100%" height="100%">
+              {view === 'diff' ? (
+                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="#e8ebf0" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#7a8496' }} tickLine={false} axisLine={false} minTickGap={16} />
+                  <YAxis tick={{ fontSize: 11, fill: '#7a8496' }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}$${Math.abs(v)}`} width={56} />
+                  <ReferenceLine y={0} stroke="#97a3b6" strokeWidth={1.5} />
+                  <Tooltip content={<DiffTip />} cursor={{ fill: 'rgba(31,59,99,0.06)' }} />
+                  <Bar dataKey="diff" radius={[2, 2, 2, 2]}>
+                    {chartData.map((d, i) => (
+                      <Cell key={i} fill={d.status === 'under' ? '#e5484d' : d.status === 'over' ? '#30a46c' : '#97a3b6'} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              ) : (
+                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="#e8ebf0" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#7a8496' }} tickLine={false} axisLine={false} minTickGap={16} />
+                  <YAxis tick={{ fontSize: 11, fill: '#7a8496' }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}h`} width={44} />
+                  <Tooltip formatter={(v: number) => `${fmtHours(v)} hrs`} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar dataKey="paid" name="Paid" fill="#1f3b63" radius={[2, 2, 0, 0]} />
+                  <Bar dataKey="tek" name="Tekmetric" fill="#f5a524" radius={[2, 2, 0, 0]} />
+                </BarChart>
+              )}
+            </ResponsiveContainer>
+          ) : (
+            <Empty />
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-md bg-white p-5 shadow-[0_6px_18px_rgba(31,59,99,0.08)]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-medium">Paychecks</h2>
+          <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label="Show" className="h-10 rounded-full border bg-slate-50 px-4 text-sm">
+            <option value="all">All checks</option>
+            <option value="under">Underpaid only</option>
+            <option value="over">Overpaid only</option>
+            <option value="off">Any mismatch</option>
+          </select>
+        </div>
+        <div className="-mx-2 max-h-[640px] overflow-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 z-10 bg-white text-xs text-slate-500">
+              <tr className="[&>th]:border-b [&>th]:px-2.5 [&>th]:py-2.5 [&>th]:text-left [&>th]:font-semibold">
+                <th>Check date</th><th>Check #</th><th>Pay period</th>
+                <th className="!text-right">Paid hrs</th><th className="!text-right">Tekmetric hrs</th><th className="!text-right">Diff hrs</th>
+                <th className="!text-right">Should be</th><th className="!text-right">Gross paid</th><th className="!text-right">Diff $</th><th className="!text-right">Net</th>
+                <th>Status / note</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id} className="align-top [&>td]:border-b [&>td]:px-2.5 [&>td]:py-2.5">
+                  <td className="whitespace-nowrap">{fmtKey(r.checkDay)}</td>
+                  <td className="whitespace-nowrap font-semibold tabular-nums text-[#1f3b63]">{r.checkNumber}</td>
+                  <td className="whitespace-nowrap">{fmtShort(r.start)} – {fmtShort(r.end)}</td>
+                  <td className="text-right tabular-nums">{fmtHours(r.hoursReceived)}</td>
+                  <td className="text-right tabular-nums">{r.covered ? fmtHours(r.tekHours) : '—'}</td>
+                  <td className="text-right tabular-nums">{r.covered ? `${r.diffHours > 0 ? '+' : ''}${fmtHours(r.diffHours)}` : '—'}</td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{r.covered ? fmtMoney(r.expected) : '—'}</td>
+                  <td className="whitespace-nowrap text-right tabular-nums">
+                    {fmtMoney(r.grossPay)}
+                    <span className="block text-xs text-slate-500">{fmtMoney(r.avgRate)}/hr avg</span>
+                  </td>
+                  <td className={cn('whitespace-nowrap text-right font-semibold tabular-nums', r.status === 'under' && 'text-red-700', r.status === 'over' && 'text-green-700')}>
+                    {r.covered ? signed(r.diff) : '—'}
+                  </td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{fmtMoney(r.netPay)}</td>
+                  <td className="min-w-[200px]">
+                    <span className={cn('inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', STATUS_CLASS[r.status])}>{STATUS_LABEL[r.status]}</span>
+                    {noteEdit?.id === r.id ? (
+                      <input
+                        autoFocus
+                        value={noteEdit.value}
+                        placeholder="e.g. Back pay, holiday, bonus"
+                        onChange={(e) => setNoteEdit({ id: r.id, value: e.target.value })}
+                        onBlur={() => saveNote(r.id, noteEdit.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveNote(r.id, noteEdit.value);
+                          if (e.key === 'Escape') setNoteEdit(null);
+                        }}
+                        className="mt-1 h-8 w-full rounded-md border px-2 text-sm"
+                      />
+                    ) : (
+                      <span className="block text-xs text-slate-500">
+                        {r.notes ? `${r.notes} · ` : ''}
+                        <button type="button" onClick={() => setNoteEdit({ id: r.id, value: r.notes ?? '' })} className="underline">
+                          {r.notes ? 'edit note' : '+ note'}
+                        </button>
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <button onClick={() => edit(r)} aria-label="Edit" className="p-1 text-slate-500 hover:text-slate-900"><Pencil className="h-4 w-4" /></button>
+                    <button onClick={() => remove(r)} aria-label="Delete" className="p-1 text-slate-500 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {weeklyData.map((w) => {
-                  const pc = paycheckMap.get(w.week);
-                  const diff = pc ? (w.hours - pc.hoursReceived) : null;
-                  return (
-                    <tr key={w.week} className={`border-b border-gray-100 hover:bg-gray-50 ${w.hours > 0 ? '' : 'text-gray-400'}`}>
-                      <td className="py-1.5 px-2 sm:px-3 font-medium">W{w.week}</td>
-                      <td className="py-1.5 px-2 sm:px-3 text-right font-medium">{w.hours > 0 ? w.hours.toFixed(1) : '\u2014'}</td>
-                      <td className="py-1.5 px-2 sm:px-3 text-center hidden sm:table-cell">
-                        {pc ? formatDateKey(pc.paycheckDate) : '\u2014'}
-                      </td>
-                      <td className="py-1.5 px-2 sm:px-3 text-right">
-                        {pc ? `$${pc.grossPay.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '\u2014'}
-                      </td>
-                      <td className="py-1.5 px-2 sm:px-3 text-right">
-                        {pc ? `$${pc.netPay.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '\u2014'}
-                      </td>
-                      <td className="py-1.5 px-2 sm:px-3 text-right hidden sm:table-cell">
-                        {pc ? pc.hoursReceived.toFixed(1) : '\u2014'}
-                      </td>
-                      <td className={`py-1.5 px-2 sm:px-3 text-right font-medium hidden sm:table-cell ${
-                        diff === null ? 'text-gray-400' : diff > 0.5 ? 'text-red-600' : diff < -0.5 ? 'text-green-600' : 'text-gray-600'
-                      }`}>
-                        {diff !== null ? (diff > 0 ? `+${diff.toFixed(1)}` : diff.toFixed(1)) : '\u2014'}
-                      </td>
-                      <td className="py-1.5 px-2 sm:px-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => openEdit(w.week)}
-                            className="p-1 sm:p-1.5 rounded-md hover:bg-sky-100 text-sky-600 transition-colors"
-                            title={pc ? 'Edit paycheck' : 'Add paycheck'}
-                          >
-                            {pc ? <Save className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                          </button>
-                          {pc && (
-                            <button
-                              onClick={() => handleDelete(pc.id)}
-                              className="p-1 sm:p-1.5 rounded-md hover:bg-red-100 text-red-500 transition-colors"
-                              title="Delete paycheck"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Edit Modal */}
-      {editingWeek !== null && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base sm:text-lg font-bold text-[#1e3a5f]">
-                {paycheckMap.has(editingWeek) ? 'Edit' : 'Add'} Paycheck Week {editingWeek}
-              </h3>
-              <button onClick={() => setEditingWeek(null)} className="p-1 hover:bg-gray-100 rounded">
-                <X className="h-5 w-5 text-gray-500" />
-              </button>
-            </div>
-            <div className="text-sm text-gray-500">
-              Worked hours this week: <strong>{weeklyData.find(w => w.week === editingWeek)?.hours.toFixed(1) ?? '0.0'}</strong>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Paycheck Date *</label>
-                <input
-                  type="date"
-                  value={form.paycheckDate}
-                  onChange={(e) => setForm({ ...form, paycheckDate: e.target.value })}
-                  className="w-full border rounded-md px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Gross Pay ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.grossPay}
-                    onChange={(e) => setForm({ ...form, grossPay: e.target.value })}
-                    className="w-full border rounded-md px-3 py-2 text-sm"
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Net Pay ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.netPay}
-                    onChange={(e) => setForm({ ...form, netPay: e.target.value })}
-                    className="w-full border rounded-md px-3 py-2 text-sm"
-                    placeholder="0.00"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Hours (from paycheck)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={form.hoursReceived}
-                  onChange={(e) => setForm({ ...form, hoursReceived: e.target.value })}
-                  className="w-full border rounded-md px-3 py-2 text-sm"
-                  placeholder="0.0"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
-                <input
-                  type="text"
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="w-full border rounded-md px-3 py-2 text-sm"
-                  placeholder="Optional notes"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setEditingWeek(null)}>Cancel</Button>
-              <Button
-                onClick={handleSave}
-                disabled={saving || !form.paycheckDate}
-                className="bg-[#1e3a5f] hover:bg-[#15304f] text-white"
-              >
-                {saving ? 'Saving...' : 'Save'}
-              </Button>
-            </div>
-          </div>
+              ))}
+              {!shown.length && (
+                <tr><td colSpan={12} className="px-2.5 py-6 text-center text-slate-500">{rows.length ? 'No paychecks match.' : 'No paychecks yet. Log one, or import a CSV of your pay history.'}</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+        <p className="mt-3 text-xs text-slate-500">
+          Should be = Tekmetric billed hours in that pay period × the labor rate in effect on each RO&apos;s day (Settings). Diff $ = gross − should be; within $1 counts as a match.
+          Back pay, bonuses or holiday pay show up as Overpaid on the check that pays them, so add a note. Small differences can also come from ROs completed late Saturday or re-opened after payroll.
+          Import CSV columns: check_date, check_no, period_start, period_end, hours, gross, deductions, withholdings, net.
+        </p>
+      </section>
     </div>
   );
+}
+
+function DiffTip({ active, payload }: any) {
+  const d = payload?.[0]?.payload;
+  if (!active || !d) return null;
+  const r: AuditRow = d.row;
+  return (
+    <div className="rounded bg-[#1f3b63] px-2.5 py-1.5 text-xs text-white">
+      Check {fmtKey(r.checkDay)} · paid {fmtMoney(r.grossPay)} · should be {fmtMoney(r.expected)} · {signed(r.diff)}
+      {r.notes ? ` · ${r.notes}` : ''}
+    </div>
+  );
+}
+
+function Empty() {
+  return <div className="grid h-full place-items-center text-sm text-slate-500">No paychecks inside your Tekmetric data yet.</div>;
 }

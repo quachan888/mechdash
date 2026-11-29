@@ -56,3 +56,21 @@ import { parseTekmetricCsv, detectColumns } from '../lib/tekmetric-csv';
   assert.deepEqual(parseTekmetricCsv('a,b\n1,2\n').missing, ['date', 'ro', 'billed']);
 }
 console.log('csv tests passed');
+
+// --- Paycheck audit ---
+import { auditPaychecks, auditTotals } from '../lib/paycheck-audit';
+{
+  const sched = rateSchedule([{ rate: 45, effectiveFrom: '2026-01-01' }, { rate: 55, effectiveFrom: '2026-02-01' }]);
+  const ros = [{ date: '2026-02-01', hours: 10 }, { date: '2026-02-07', hours: 5 }, { date: '2026-02-08', hours: 3 }, { date: '2026-01-31', hours: 2 }];
+  const pc = (id: string, start: string, gross: number) => ({ id, paycheckDate: '2026-02-13', checkNumber: id, periodStart: start, periodEnd: addDays(start, 6), hoursReceived: 15, grossPay: gross, deductions: 0, withholdings: 0, netPay: 0, notes: null });
+  const rows = auditPaychecks([pc('a', '2026-02-01', 675), pc('b', '2026-02-01', 825.5), pc('c', '2025-06-01', 100)], ros, sched);
+  const a = rows.find((r) => r.id === 'a')!, b = rows.find((r) => r.id === 'b')!, c = rows.find((r) => r.id === 'c')!;
+  assert.equal(a.tekHours, 15);
+  assert.equal(a.expected, 825);
+  assert.equal(a.diff, -150);
+  assert.equal(a.status, 'under');
+  assert.equal(b.status, 'ok');
+  assert.equal(c.status, 'na');
+  assert.equal(auditTotals(rows).balance, -149.5);
+}
+console.log('audit tests passed');

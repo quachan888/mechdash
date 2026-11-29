@@ -3,6 +3,8 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
+import { startOfISOWeek, setISOWeek } from 'date-fns';
+import { addDays, keyToDate, payPeriodStart, toKey } from '@/lib/dates';
 
 function toDate(value: string | null | undefined) {
   if (!value) return null;
@@ -129,6 +131,7 @@ export async function POST(request: Request) {
               totalSale: toNumber(line.totalSale),
               customerName: line.customerName ?? null,
               customerNumber: line.customerNumber ?? null,
+              category: line.category ?? null,
               roCompletedDate: toDate(line.roCompletedDate) ?? toDate(record.roCompletedDate) ?? new Date(),
             },
           });
@@ -137,32 +140,40 @@ export async function POST(request: Request) {
       }
 
       for (const paycheck of paychecks) {
+        const paycheckDate = toDate(paycheck?.paycheckDate);
+        if (!paycheckDate) continue;
+        // v2 backups carry the pay period; v1 backups only an ISO week + year.
+        let periodStart = toDate(paycheck?.periodStart);
+        let periodEnd = toDate(paycheck?.periodEnd);
         const weekNumber = Number(paycheck?.weekNumber);
         const year = Number(paycheck?.year);
-        const paycheckDate = toDate(paycheck?.paycheckDate);
-
-        if (!Number.isInteger(weekNumber) || !Number.isInteger(year) || !paycheckDate) {
-          continue;
+        if (!periodStart && Number.isInteger(weekNumber) && Number.isInteger(year)) {
+          const monday = startOfISOWeek(setISOWeek(new Date(Date.UTC(year, 0, 4, 12)), weekNumber));
+          periodStart = keyToDate(addDays(toKey(monday), -1));
         }
+        if (!periodStart) periodStart = keyToDate(payPeriodStart(addDays(toKey(paycheckDate), -7)));
+        if (!periodEnd) periodEnd = keyToDate(addDays(toKey(periodStart), 6));
 
+        const checkNumber = paycheck?.checkNumber ? String(paycheck.checkNumber) : null;
         const existing = await tx.paycheck.findFirst({
-          where: {
-            userId,
-            weekNumber,
-            year,
-          },
+          where: checkNumber ? { userId, checkNumber } : { userId, periodStart, paycheckDate },
         });
 
         if (!existing) {
           await tx.paycheck.create({
             data: {
-              weekNumber,
-              year,
               paycheckDate,
+              checkNumber,
+              periodStart,
+              periodEnd,
               grossPay: toNumber(paycheck.grossPay),
+              deductions: toNumber(paycheck.deductions),
+              withholdings: toNumber(paycheck.withholdings),
               netPay: toNumber(paycheck.netPay),
               hoursReceived: toNumber(paycheck.hoursReceived),
               notes: paycheck.notes ?? null,
+              weekNumber: Number.isInteger(weekNumber) ? weekNumber : null,
+              year: Number.isInteger(year) ? year : null,
               userId,
             },
           });

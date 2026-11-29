@@ -114,6 +114,7 @@ export async function POST(request: Request) {
           totalSale: l.labor + l.parts + l.sublet,
           customerName: l.customer || null,
           customerNumber: l.customerNumber || null,
+          category: l.category || null,
           roCompletedDate,
         });
       });
