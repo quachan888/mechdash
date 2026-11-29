@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
-import { getHourlyRateFromRanges } from '@/lib/earnings';
+import { rateSchedule, rateOn } from '@/lib/pay';
 
 export async function GET() {
   try {
@@ -27,6 +27,8 @@ export async function GET() {
       orderBy: { effectiveFrom: 'asc' },
     });
 
+    const schedule = rateSchedule(hourlyRates);
+
     const serialized = records.map((r: any) => ({
       ...r,
       roCompletedDate: r.roCompletedDate?.toISOString?.() ?? '',
@@ -34,7 +36,7 @@ export async function GET() {
       updatedAt: r.updatedAt?.toISOString?.() ?? '',
       jobLines: (r.jobLines ?? []).map((line: any) => {
         const lineDate = line.roCompletedDate ?? r.roCompletedDate;
-        const appliedRate = getHourlyRateFromRanges(lineDate, hourlyRates);
+        const appliedRate = rateOn(lineDate, schedule);
 
         return {
           ...line,

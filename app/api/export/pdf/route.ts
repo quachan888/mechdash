@@ -3,7 +3,8 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
-import { getHourlyRateFromRanges } from '@/lib/earnings';
+import { rateSchedule, rateOn } from '@/lib/pay';
+import { fmtKey } from '@/lib/dates';
 
 const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
@@ -27,8 +28,8 @@ export async function GET(request: Request) {
     if (year) where.vehicleYear = parseInt(year);
     if (dateFrom || dateTo) {
       where.roCompletedDate = {};
-      if (dateFrom) where.roCompletedDate.gte = new Date(dateFrom);
-      if (dateTo) where.roCompletedDate.lte = new Date(dateTo + 'T23:59:59');
+      if (dateFrom) where.roCompletedDate.gte = new Date(`${dateFrom}T00:00:00.000Z`);
+      if (dateTo) where.roCompletedDate.lte = new Date(`${dateTo}T23:59:59.999Z`);
     }
     if (search) {
       where.OR = [
@@ -46,9 +47,10 @@ export async function GET(request: Request) {
     const totalParts = (records ?? []).reduce((s: number, r: any) => s + (r?.partsSale ?? 0), 0);
     const totalSale = (records ?? []).reduce((s: number, r: any) => s + (r?.totalSale ?? 0), 0);
 
+    const schedule = rateSchedule(rates);
     let totalEarnings = 0;
     for (const r of records) {
-      totalEarnings += (r.billedHours ?? 0) * getHourlyRateFromRanges(r.roCompletedDate, rates);
+      totalEarnings += (r.billedHours ?? 0) * rateOn(r.roCompletedDate, schedule);
     }
 
     const filterText = [make, model, year, dateFrom, dateTo, search].filter(Boolean).join(', ') || 'None';
@@ -86,7 +88,7 @@ export async function GET(request: Request) {
     </tr></thead>
     <tbody>
       ${(records ?? []).slice(0, 200).map((r: any) => `<tr>
-        <td>${r?.roCompletedDate ? new Date(r.roCompletedDate).toLocaleDateString() : ''}</td>
+        <td>${fmtKey(r?.roCompletedDate)}</td>
         <td>${esc(r?.roNumber ?? '')}</td>
         <td>${esc(r?.vehicleDescription ?? '')}</td>
         <td>${r?.billedHours?.toFixed?.(1) ?? '0'}</td>

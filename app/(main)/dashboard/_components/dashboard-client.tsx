@@ -4,7 +4,9 @@ import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Clock, DollarSign, FileText, TrendingUp, Calendar } from 'lucide-react';
-import { format, parseISO, startOfWeek, endOfWeek, startOfMonth, startOfYear, subDays, subWeeks, subMonths } from 'date-fns';
+import { format, startOfWeek, endOfWeek, startOfMonth, startOfYear, subDays, subWeeks, subMonths } from 'date-fns';
+import { toKey, periodKey } from '@/lib/dates';
+import { rateSchedule, rateOn } from '@/lib/pay';
 import HoursChart from './hours-chart';
 import TopMakesChart from './top-makes-chart';
 import TopRosChart from './top-ros-chart';
@@ -43,18 +45,6 @@ interface HourlyRate {
 
 type QuickRange = '' | 'today' | 'yesterday' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'ytd';
 type ChartGranularity = 'day' | 'week' | 'month';
-
-function getEarningsForRecord(record: RoRecord, rates: HourlyRate[]): number {
-  const d = new Date(record?.roCompletedDate);
-  for (let i = (rates?.length ?? 0) - 1; i >= 0; i--) {
-    const r = rates?.[i];
-    if (!r) continue;
-    const from = new Date(r.effectiveFrom);
-    const to = r.effectiveTo ? new Date(r.effectiveTo) : new Date('2099-12-31');
-    if (d >= from && d <= to) return (record?.billedHours ?? 0) * (r?.rate ?? 0);
-  }
-  return (record?.billedHours ?? 0) * 45;
-}
 
 function getQuickRangeDates(range: QuickRange): { from: string; to: string } {
   const today = new Date();
@@ -120,21 +110,24 @@ export default function DashboardClient({ records, rates }: { records: RoRecord[
     else setDateTo(val);
   };
 
+  const schedule = useMemo(() => rateSchedule(rates), [rates]);
+  const earned = (r: RoRecord) => (r?.billedHours ?? 0) * rateOn(r.roCompletedDate, schedule);
+
   const filtered = useMemo(() => {
     return (records ?? []).filter((r: RoRecord) => {
-      const d = new Date(r?.roCompletedDate);
-      if (dateFrom && d < new Date(dateFrom)) return false;
-      if (dateTo && d > new Date(dateTo + 'T23:59:59')) return false;
+      const k = toKey(r.roCompletedDate);
+      if (dateFrom && k < dateFrom) return false;
+      if (dateTo && k > dateTo) return false;
       return true;
     });
   }, [records, dateFrom, dateTo]);
 
   const totalHours = useMemo(() => filtered.reduce((s: number, r: RoRecord) => s + (r?.billedHours ?? 0), 0), [filtered]);
-  const totalEarnings = useMemo(() => filtered.reduce((s: number, r: RoRecord) => s + getEarningsForRecord(r, rates ?? []), 0), [filtered, rates]);
+  const totalEarnings = useMemo(() => filtered.reduce((s: number, r: RoRecord) => s + earned(r), 0), [filtered, rates]);
   const totalROs = filtered?.length ?? 0;
   const avgEarningPerDay = useMemo(() => {
     const workingDays = new Set(
-      (filtered ?? []).filter((r: RoRecord) => (r?.billedHours ?? 0) > 0).map((r: RoRecord) => r?.roCompletedDate?.slice?.(0, 10))
+      (filtered ?? []).filter((r: RoRecord) => (r?.billedHours ?? 0) > 0).map((r: RoRecord) => toKey(r.roCompletedDate))
     );
     const dayCount = workingDays.size;
     return dayCount > 0 ? totalEarnings / dayCount : 0;
@@ -143,23 +136,19 @@ export default function DashboardClient({ records, rates }: { records: RoRecord[
   const timeGrouped = useMemo(() => {
     const groups: Record<string, { hours: number; earnings: number; count: number }> = {};
     (filtered ?? []).forEach((r: RoRecord) => {
-      const d = parseISO(r?.roCompletedDate);
-      let key = '';
-      if (chartGranularity === 'day') key = format(d, 'yyyy-MM-dd');
-      else if (chartGranularity === 'week') key = format(startOfWeek(d, { weekStartsOn: 1 }), 'yyyy-MM-dd');
-      else key = format(startOfMonth(d), 'yyyy-MM');
+      const key = periodKey(toKey(r.roCompletedDate), chartGranularity);
       if (!groups[key]) groups[key] = { hours: 0, earnings: 0, count: 0 };
       const g = groups[key];
       if (g) {
         g.hours += r?.billedHours ?? 0;
-        g.earnings += getEarningsForRecord(r, rates ?? []);
+        g.earnings += earned(r);
         g.count += 1;
       }
     });
     return Object.entries(groups ?? {})
       .map(([k, v]: [string, any]) => ({ period: k, hours: v?.hours ?? 0, earnings: v?.earnings ?? 0, count: v?.count ?? 0 }))
       .sort((a: any, b: any) => (a?.period ?? '').localeCompare(b?.period ?? ''));
-  }, [filtered, chartGranularity, rates]);
+  }, [filtered, chartGranularity, schedule]);
 
   // Top 10 makes with count + total earnings
   const topMakes = useMemo(() => {
@@ -168,13 +157,13 @@ export default function DashboardClient({ records, rates }: { records: RoRecord[
       const m = r?.vehicleMake ?? 'Unknown';
       if (!agg[m]) agg[m] = { count: 0, earnings: 0 };
       agg[m]!.count += 1;
-      agg[m]!.earnings += getEarningsForRecord(r, rates ?? []);
+      agg[m]!.earnings += earned(r);
     });
     return Object.entries(agg)
       .map(([name, v]) => ({ name, count: v.count, earnings: Math.round(v.earnings) }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
-  }, [filtered, rates]);
+  }, [filtered, schedule]);
 
   // Top 10 biggest ROs: year make model, hours, earnings
   const topROs = useMemo(() => {
@@ -186,12 +175,12 @@ export default function DashboardClient({ records, rates }: { records: RoRecord[
           roNumber: r.roNumber,
           label,
           hours: r.billedHours ?? 0,
-          earnings: getEarningsForRecord(r, rates ?? []),
+          earnings: earned(r),
         };
       })
       .sort((a, b) => b.earnings - a.earnings)
       .slice(0, 10);
-  }, [filtered, rates]);
+  }, [filtered, schedule]);
 
   const granularityLabel: Record<string, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
 

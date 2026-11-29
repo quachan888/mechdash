@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { DollarSign, Plus, Trash2, Save, Loader2, User, Lock, Pencil, X } from 'lucide-react';
 import { toast } from 'sonner';
 import SettingsBackupCard from './settings-backup-card';
+import { fmtKey } from '@/lib/dates';
 
 interface HourlyRate {
   id: string;
@@ -490,9 +491,9 @@ export default function SettingsClient() {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {r?.effectiveFrom ? new Date(r.effectiveFrom).toLocaleDateString() : 'N/A'}
+                    {r?.effectiveFrom ? fmtKey(r.effectiveFrom) : 'N/A'}
                     {' → '}
-                    {r?.effectiveTo ? new Date(r.effectiveTo).toLocaleDateString() : 'Ongoing'}
+                    {r?.effectiveTo ? fmtKey(r.effectiveTo) : 'Ongoing'}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">

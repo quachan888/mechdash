@@ -3,7 +3,8 @@ export const dynamic = 'force-dynamic';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
 import PaychecksClient from './_components/paychecks-client';
-import { getISOWeek } from 'date-fns';
+import { getISOWeek, getISOWeekYear } from 'date-fns';
+import { toKey } from '@/lib/dates';
 import { redirect } from 'next/navigation';
 
 export default async function PaychecksPage() {
@@ -23,16 +24,17 @@ export default async function PaychecksPage() {
   const yearsSet = new Set<number>();
   yearsSet.add(currentYear);
   records.forEach((r: any) => {
-    const d = r.roCompletedDate instanceof Date ? r.roCompletedDate : new Date(r.roCompletedDate);
-    yearsSet.add(d.getFullYear());
+    yearsSet.add(Number(toKey(r.roCompletedDate).slice(0, 4)));
   });
   const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
 
   // Build weekly hours per year
   const weeklyHoursByYear: Record<number, Record<number, number>> = {};
   records.forEach((r: any) => {
-    const d = r.roCompletedDate instanceof Date ? r.roCompletedDate : new Date(r.roCompletedDate);
-    const yr = d.getFullYear();
+    // Use the calendar day as stored (no time-zone shift) and the ISO week-year it belongs to.
+    const k = toKey(r.roCompletedDate);
+    const d = new Date(`${k}T12:00:00`);
+    const yr = getISOWeekYear(d);
     const wk = getISOWeek(d);
     if (!weeklyHoursByYear[yr]) weeklyHoursByYear[yr] = {};
     weeklyHoursByYear[yr]![wk] = (weeklyHoursByYear[yr]![wk] ?? 0) + (r.billedHours ?? 0);
@@ -43,7 +45,8 @@ export default async function PaychecksPage() {
   availableYears.forEach((yr) => {
     const data = [];
     const hrs = weeklyHoursByYear[yr] ?? {};
-    for (let i = 1; i <= 52; i++) {
+    const weeksInYear = getISOWeek(new Date(yr, 11, 28)); // Dec 28 is always in the last ISO week
+    for (let i = 1; i <= weeksInYear; i++) {
       data.push({ week: i, hours: hrs[i] ?? 0 });
     }
     weeklyDataByYear[yr] = data;

@@ -20,6 +20,7 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { fmtKey } from '@/lib/dates';
 
 interface RoJobLine {
   id: string;
@@ -330,7 +331,7 @@ export default function RecordsClient() {
               {paged.map((r) => (
                 <tr key={r.id} className="border-t hover:bg-muted/30 transition-colors">
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {r.roCompletedDate ? new Date(r.roCompletedDate).toLocaleDateString() : ''}
+                    {fmtKey(r.roCompletedDate)}
                   </td>
 
                   <td className="px-3 py-2 font-mono text-xs">
@@ -414,7 +415,7 @@ export default function RecordsClient() {
                   <div className="text-xs text-muted-foreground">Completed Date</div>
                   <div className="font-medium">
                     {selectedRecord.roCompletedDate
-                      ? new Date(selectedRecord.roCompletedDate).toLocaleDateString()
+                      ? fmtKey(selectedRecord.roCompletedDate)
                       : ''}
                   </div>
                 </div>

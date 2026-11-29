@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { parseCsv, CsvRow } from '@/lib/csv-parser';
 import { parseVehicleDescription } from '@/lib/vehicle-parser';
 import { getCurrentUserId } from '@/lib/get-user';
+import { parseDateKey, keyToDate } from '@/lib/dates';
 
 interface JobLineInput {
   lineNumber: number;
@@ -83,10 +84,11 @@ export async function POST(request: Request) {
 
       if (!roNum || !dateStr) continue;
 
-      const roDate = new Date(dateStr);
-      if (isNaN(roDate.getTime())) continue;
+      const dateKey = parseDateKey(dateStr);
+      if (!dateKey) continue;
+      const roDate = keyToDate(dateKey); // calendar day stored as 12:00 UTC
 
-      const key = `${roNum}|${vehicleDesc}|${dateStr}`;
+      const key = `${roNum}|${vehicleDesc}|${dateKey}`;
 
       if (!roMap.has(key)) {
         roMap.set(key, {
@@ -124,12 +126,17 @@ export async function POST(request: Request) {
 
     for (const [, agg] of roMap) {
       try {
+        // Same RO number, same vehicle, same calendar day. Matches rows saved before dates were
+        // normalized to 12:00 UTC, and treats a blank vehicle the same as NULL.
+        const day = agg.roCompletedDate.toISOString().slice(0, 10);
         const existing = await prisma.roRecord.findFirst({
           where: {
             roNumber: agg.roNumber,
-            vehicleDescription: agg.vehicleDescription,
-            roCompletedDate: agg.roCompletedDate,
             userId,
+            roCompletedDate: { gte: new Date(`${day}T00:00:00.000Z`), lte: new Date(`${day}T23:59:59.999Z`) },
+            ...(agg.vehicleDescription
+              ? { vehicleDescription: agg.vehicleDescription }
+              : { OR: [{ vehicleDescription: null }, { vehicleDescription: '' }] }),
           },
         });
 
