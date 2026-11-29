@@ -74,3 +74,7 @@ import { auditPaychecks, auditTotals } from '../lib/paycheck-audit';
   assert.equal(auditTotals(rows).balance, -149.5);
 }
 console.log('audit tests passed');
+import { presetRange } from '../lib/dates';
+assert.deepEqual(presetRange('last_month', '2026-03-31'), ['2026-02-01', '2026-02-28']);
+assert.deepEqual(presetRange('last_week', '2026-11-29'), ['2026-11-16', '2026-11-22']);
+console.log('range tests passed');

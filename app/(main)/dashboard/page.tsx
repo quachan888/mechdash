@@ -1,37 +1,59 @@
 export const dynamic = 'force-dynamic';
 
-import { prisma } from '@/lib/prisma';
-import { getCurrentUserId } from '@/lib/get-user';
-import DashboardClient from './_components/dashboard-client';
 import { redirect } from 'next/navigation';
+import { prisma } from '@/lib/prisma';
+import { getCurrentUser } from '@/lib/get-user';
+import { toKey, todayKey } from '@/lib/dates';
+import { rateOn, rateSchedule } from '@/lib/pay';
+import DashboardClient from './_components/dashboard-client';
+import type { DashRo } from './_components/types';
 
 export default async function DashboardPage() {
-  const userId = await getCurrentUserId();
-  if (!userId) redirect('/login');
+  const user = await getCurrentUser();
+  if (!user) redirect('/login');
 
-  const records = await prisma.roRecord.findMany({
-    where: { userId },
-    orderBy: { roCompletedDate: 'asc' }
+  const [records, rates] = await Promise.all([
+    prisma.roRecord.findMany({
+      where: { userId: user.id },
+      orderBy: { roCompletedDate: 'desc' },
+      select: {
+        id: true, roNumber: true, roCompletedDate: true, vehicleDescription: true, vehicleMake: true, vehicleModel: true,
+        vehicleYear: true, customerName: true, billedHours: true,
+        jobLines: { orderBy: { lineNumber: 'asc' }, select: { jobDescription: true, category: true, billedHours: true, laborSale: true } },
+      },
+    }),
+    prisma.hourlyRate.findMany({ where: { userId: user.id }, orderBy: { effectiveFrom: 'asc' } }),
+  ]);
+
+  const schedule = rateSchedule(rates);
+  const ros: DashRo[] = records.map((r) => {
+    const date = toKey(r.roCompletedDate);
+    const rate = rateOn(date, schedule);
+    const jobs = r.jobLines.length
+      ? r.jobLines.map((j) => ({ title: j.jobDescription ?? '', category: j.category ?? '', hours: j.billedHours ?? 0, labor: j.laborSale ?? 0, earned: (j.billedHours ?? 0) * rate }))
+      : [{ title: '', category: '', hours: r.billedHours ?? 0, labor: 0, earned: (r.billedHours ?? 0) * rate }];
+    const hours = r.billedHours ?? jobs.reduce((s, j) => s + j.hours, 0);
+    return {
+      id: r.id,
+      ro: r.roNumber,
+      date,
+      vehicle: r.vehicleDescription ?? '',
+      make: r.vehicleMake ?? '',
+      model: r.vehicleModel ?? '',
+      year: r.vehicleYear,
+      customer: r.customerName ?? '',
+      hours,
+      earned: hours * rate,
+      jobs,
+    };
   });
-  const rates = await prisma.hourlyRate.findMany({
-    where: { userId },
-    orderBy: { effectiveFrom: 'asc' }
-  });
 
-  const serialized = records.map((r: any) => ({
-    ...r,
-    roCompletedDate: r.roCompletedDate.toISOString(),
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
-  }));
-
-  const serializedRates = rates.map((r: any) => ({
-    ...r,
-    effectiveFrom: r.effectiveFrom.toISOString(),
-    effectiveTo: r.effectiveTo?.toISOString?.() ?? null,
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
-  }));
-
-  return <DashboardClient records={serialized} rates={serializedRates} />;
+  return (
+    <DashboardClient
+      ros={ros}
+      today={todayKey()}
+      techName={user.name || user.email}
+      currentRate={rateOn(todayKey(), schedule)}
+    />
+  );
 }

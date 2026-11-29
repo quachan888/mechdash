@@ -155,10 +155,10 @@ export default function AdminClient() {
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#1e3a5f]">User Management</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1f3b63]">User Management</h1>
           <p className="text-muted-foreground text-xs sm:text-sm">Manage technicians and admin users</p>
         </div>
-        <Button onClick={() => setShowCreate(!showCreate)} className="bg-[#1e3a5f] hover:bg-[#2a4d7a]">
+        <Button onClick={() => setShowCreate(!showCreate)} className="bg-[#1f3b63] hover:bg-[#2a4d7a]">
           <Plus className="h-4 w-4 mr-1" /> Create User
         </Button>
       </div>
@@ -200,7 +200,7 @@ export default function AdminClient() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Button onClick={createUser} className="bg-[#1e3a5f] hover:bg-[#2a4d7a]" disabled={creating}>
+              <Button onClick={createUser} className="bg-[#1f3b63] hover:bg-[#2a4d7a]" disabled={creating}>
                 {creating ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                 Create
               </Button>
@@ -287,7 +287,7 @@ export default function AdminClient() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#1e3a5f]">Change Password</h3>
+              <h3 className="text-base font-bold text-[#1f3b63]">Change Password</h3>
               <button onClick={() => setPasswordModal(null)} className="p-1 hover:bg-gray-100 rounded"><X className="h-5 w-5" /></button>
             </div>
             <div>
@@ -296,7 +296,7 @@ export default function AdminClient() {
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setPasswordModal(null)}>Cancel</Button>
-              <Button onClick={changePassword} disabled={pwSaving} className="bg-[#1e3a5f] hover:bg-[#2a4d7a]">
+              <Button onClick={changePassword} disabled={pwSaving} className="bg-[#1f3b63] hover:bg-[#2a4d7a]">
                 {pwSaving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
                 Save
               </Button>

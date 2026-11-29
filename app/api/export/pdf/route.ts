@@ -58,14 +58,14 @@ export async function GET(request: Request) {
     const html = `
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
-  body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 40px; color: #1e3a5f; }
+  body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 40px; color: #1f3b63; }
   h1 { font-size: 24px; border-bottom: 3px solid #f59e0b; padding-bottom: 8px; }
   .summary { display: flex; gap: 20px; margin: 20px 0; flex-wrap: wrap; }
   .stat { background: #f0f4f8; padding: 15px 20px; border-radius: 8px; min-width: 150px; }
   .stat-label { font-size: 11px; color: #666; text-transform: uppercase; }
   .stat-value { font-size: 22px; font-weight: bold; margin-top: 4px; }
   table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 11px; }
-  th { background: #1e3a5f; color: white; padding: 8px 6px; text-align: left; }
+  th { background: #1f3b63; color: white; padding: 8px 6px; text-align: left; }
   td { padding: 6px; border-bottom: 1px solid #e0e0e0; }
   tr:nth-child(even) { background: #f8f9fa; }
   .footer { margin-top: 30px; font-size: 10px; color: #999; text-align: center; }

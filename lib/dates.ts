@@ -155,3 +155,35 @@ export function periodLabel(k: string, p: Period, short = false): string {
 }
 
 export const MONTH_NAMES = MON;
+
+export type RangePreset = 'all' | 'today' | 'this_week' | 'last_week' | 'this_month' | 'last_month' | 'last30' | 'last90' | 'ytd' | 'last_year' | 'custom';
+
+export const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
+  { value: 'all', label: 'All data' },
+  { value: 'ytd', label: 'Year to date' },
+  { value: 'this_month', label: 'This month' },
+  { value: 'last_month', label: 'Last month' },
+  { value: 'this_week', label: 'This week' },
+  { value: 'last_week', label: 'Last week' },
+  { value: 'today', label: 'Today' },
+  { value: 'last30', label: 'Last 30 days' },
+  { value: 'last90', label: 'Last 90 days' },
+  { value: 'last_year', label: 'Last year' },
+  { value: 'custom', label: 'Custom…' },
+];
+
+/** [from, to] date keys for a preset, relative to `today`. "all" and "custom" return nulls. */
+export function presetRange(p: RangePreset, today: DateKey): [DateKey | null, DateKey | null] {
+  switch (p) {
+    case 'today': return [today, today];
+    case 'this_week': return [weekStart(today), addDays(weekStart(today), 6)];
+    case 'last_week': { const s = addDays(weekStart(today), -7); return [s, addDays(s, 6)]; }
+    case 'this_month': return [startOfMonth(today), today];
+    case 'last_month': { const s = addMonths(today, -1); return [s, endOfMonth(s)]; }
+    case 'last30': return [addDays(today, -29), today];
+    case 'last90': return [addDays(today, -89), today];
+    case 'ytd': return [startOfYear(today), today];
+    case 'last_year': { const y = Number(today.slice(0, 4)) - 1; return [`${y}-01-01`, `${y}-12-31`]; }
+    default: return [null, null];
+  }
+}

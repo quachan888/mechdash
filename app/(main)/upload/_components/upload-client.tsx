@@ -75,7 +75,7 @@ export default function UploadClient() {
   return (
     <div className="p-6 space-y-6 max-w-3xl mx-auto">
       <div>
-        <h1 className="text-2xl font-bold text-[#1e3a5f]">Upload CSV</h1>
+        <h1 className="text-2xl font-bold text-[#1f3b63]">Upload CSV</h1>
         <p className="text-muted-foreground text-sm">Import technician hours from your CSV export</p>
       </div>
 

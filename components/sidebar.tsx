@@ -34,7 +34,7 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile top bar */}
-      <div className="md:hidden fixed top-0 left-0 right-0 h-14 bg-[#1e3a5f] text-white flex items-center px-4 z-50 shadow-lg">
+      <div className="md:hidden fixed top-0 left-0 right-0 h-14 bg-[#1f3b63] text-white flex items-center px-4 z-50 shadow-lg">
         <button onClick={() => setMobileOpen(!mobileOpen)} className="p-1.5 hover:bg-white/10 rounded-lg">
           {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
@@ -51,7 +51,7 @@ export default function Sidebar() {
 
       {/* Sidebar */}
       <aside className={cn(
-        'fixed md:sticky top-0 h-screen flex flex-col bg-[#1e3a5f] text-white transition-all duration-300 shadow-xl z-50',
+        'fixed md:sticky top-0 h-screen flex flex-col bg-[#1f3b63] text-white transition-all duration-300 shadow-xl z-50',
         // Mobile: slide in/out
         'md:translate-x-0',
         mobileOpen ? 'translate-x-0 w-60' : '-translate-x-full w-60',
@@ -77,7 +77,7 @@ export default function Sidebar() {
                 className={cn(
                   'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
                   active
-                    ? 'bg-amber-500/20 text-amber-300'
+                    ? 'bg-white/10 text-white'
                     : 'text-white/70 hover:bg-white/10 hover:text-white'
                 )}
               >

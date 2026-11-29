@@ -3,6 +3,8 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
+import { rateSchedule } from '@/lib/pay';
+import { toKey } from '@/lib/dates';
 
 function parseDate(value: unknown) {
   if (!value || typeof value !== 'string') return null;
@@ -20,10 +22,11 @@ function parseRate(value: unknown) {
   return Number.isFinite(rate) && rate >= 0 ? rate : null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const userId = await getCurrentUserId();
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const withUsage = new URL(request.url).searchParams.get('usage') === '1';
 
     const rates = await prisma.hourlyRate.findMany({
       where: { userId },
@@ -36,7 +39,23 @@ export async function GET() {
       createdAt: r?.createdAt?.toISOString?.() ?? '',
       updatedAt: r?.updatedAt?.toISOString?.() ?? '',
     }));
-    return NextResponse.json({ rates: serialized });
+    // Billed hours and pay that fall under each rate (for the rate history table).
+    let usage: Record<string, { hours: number; earned: number }> | undefined;
+    if (withUsage && rates.length) {
+      const schedule = rateSchedule(rates);
+      const idByFrom = new Map(rates.map((r) => [toKey(r.effectiveFrom), r.id]));
+      usage = {};
+      const records = await prisma.roRecord.findMany({ where: { userId }, select: { roCompletedDate: true, billedHours: true } });
+      for (const rec of records) {
+        const day = toKey(rec.roCompletedDate);
+        const step = schedule.filter((s) => s.from <= day).at(-1) ?? schedule[0]!;
+        const id = idByFrom.get(step.from)!;
+        const u = (usage[id] ??= { hours: 0, earned: 0 });
+        u.hours += rec.billedHours ?? 0;
+        u.earned += (rec.billedHours ?? 0) * step.rate;
+      }
+    }
+    return NextResponse.json({ rates: serialized, usage });
   } catch (err: any) {
     return NextResponse.json({ error: 'Failed to fetch rates' }, { status: 500 });
   }
@@ -86,6 +105,28 @@ export async function PUT(request: Request) {
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
+
+    // Replace the whole rate history at once (Settings → Save rates).
+    if (Array.isArray(body?.rates)) {
+      const list = body.rates.map((r: any) => ({ id: r?.id ? String(r.id) : undefined, rate: parseRate(r?.rate), from: parseDate(r?.effectiveFrom), description: r?.description ? String(r.description).slice(0, 200) : null }));
+      if (!list.length || list.some((r: any) => r.rate == null || !r.from)) {
+        return NextResponse.json({ error: 'Every rate needs a start date and an amount' }, { status: 400 });
+      }
+      const days = list.map((r: any) => r.from.toISOString().slice(0, 10));
+      if (new Set(days).size !== days.length) return NextResponse.json({ error: 'Two rates start on the same day' }, { status: 400 });
+      await prisma.$transaction(async (tx) => {
+        const keep = list.map((r: any) => r.id).filter(Boolean);
+        await tx.hourlyRate.deleteMany({ where: { userId, id: { notIn: keep } } });
+        for (const r of list) {
+          const data = { rate: r.rate, effectiveFrom: r.from, effectiveTo: null, description: r.description };
+          const owned = r.id ? await tx.hourlyRate.findFirst({ where: { id: r.id, userId } }) : null;
+          if (owned) await tx.hourlyRate.update({ where: { id: owned.id }, data });
+          else await tx.hourlyRate.create({ data: { ...data, userId } });
+        }
+      });
+      return NextResponse.json({ success: true });
+    }
+
     const id = body?.id;
     if (!id) return NextResponse.json({ error: 'ID required' }, { status: 400 });
 

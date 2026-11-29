@@ -50,3 +50,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     </div>
   );
 }
+
+/** White card on the grey page. */
+export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <section className={cn('rounded-md bg-white p-4 shadow-[0_6px_18px_rgba(31,59,99,0.08)] sm:p-5', className)}>{children}</section>;
+}

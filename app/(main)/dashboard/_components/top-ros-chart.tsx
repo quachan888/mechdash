@@ -30,8 +30,8 @@ export default function TopRosChart({ data }: { data: TopRo[] }) {
       <BarChart data={data ?? []} layout="vertical" margin={{ top: 5, right: 70, left: 5, bottom: 5 }}>
         <defs>
           <linearGradient id="rosGradient" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.8} />
-            <stop offset="100%" stopColor="#6d28d9" stopOpacity={0.9} />
+            <stop offset="0%" stopColor="#f7b84a" stopOpacity={0.8} />
+            <stop offset="100%" stopColor="#f5a524" stopOpacity={0.9} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
@@ -43,7 +43,7 @@ export default function TopRosChart({ data }: { data: TopRo[] }) {
             dataKey="earnings"
             position="right"
             formatter={(v: number) => `$${Math.round(v).toLocaleString()}`}
-            style={{ fontSize: 12, fill: '#4c1d95', fontWeight: 700 }}
+            style={{ fontSize: 12, fill: '#9a6408', fontWeight: 700 }}
           />
         </Bar>
       </BarChart>

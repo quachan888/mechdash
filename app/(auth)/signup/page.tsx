@@ -49,11 +49,11 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#1e3a5f] to-[#0f1f35] p-4">
+    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-[#1f3b63] to-[#0f1f35] p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8">
         <div className="flex items-center justify-center gap-2 mb-6">
           <Wrench className="h-8 w-8 text-amber-500" />
-          <h1 className="text-2xl font-bold text-[#1e3a5f]">MechDash</h1>
+          <h1 className="text-2xl font-bold text-[#1f3b63]">MechDash</h1>
         </div>
         <p className="text-center text-gray-500 text-sm mb-6">Create your account</p>
 
@@ -96,7 +96,7 @@ export default function SignupPage() {
           <Button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#1e3a5f] hover:bg-[#15304f] text-white py-2.5"
+            className="w-full bg-[#1f3b63] hover:bg-[#15304f] text-white py-2.5"
           >
             {loading ? 'Creating account...' : <><UserPlus className="h-4 w-4 mr-2" />Sign Up</>}
           </Button>
