@@ -203,10 +203,10 @@ docker compose up -d --build
 ```
 (This wipes the database.)
 
-**PDF export shows an error**
+**PDF export**
 
-PDF export uses an external AI service. It's optional — CSV export works without it.
-To enable it, set `ABACUSAI_API_KEY` in `.env` with a key from https://abacus.ai/.
+PDF export opens a print-ready report in a new tab. Use your browser's Print → Save as PDF.
+Nothing is sent to an outside service.
 
 ---
 

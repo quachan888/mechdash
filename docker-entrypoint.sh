@@ -63,7 +63,10 @@ async function seedDefaultRate(userId) {
 
 async function main() {
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@mechdash.local';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123456';
+  const envPassword = process.env.ADMIN_PASSWORD;
+  const adminPassword = envPassword && envPassword !== 'admin123456'
+    ? envPassword
+    : require('crypto').randomBytes(9).toString('base64url');
   const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
 
   if (existingAdmin) {
@@ -92,6 +95,7 @@ async function main() {
 
     await seedDefaultRate(user.id);
     console.log('Admin user created: ' + adminEmail);
+    if (adminPassword !== envPassword) console.log('Generated admin password (change it after first login): ' + adminPassword);
     console.log('Default admin hourly rate created.');
   } else {
     console.log('Database already has ' + userCount + ' user(s), skipping admin user seed.');

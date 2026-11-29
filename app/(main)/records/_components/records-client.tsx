@@ -78,7 +78,6 @@ export default function RecordsClient() {
   const [sortField, setSortField] = useState<string>('roCompletedDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
-  const [pdfLoading, setPdfLoading] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<RoRecord | null>(null);
 
   const perPage = 25;
@@ -175,34 +174,16 @@ export default function RecordsClient() {
     a.click();
   }, [makeFilter, modelFilter, yearFilter, dateFrom, dateTo, search]);
 
-  const exportPdf = useCallback(async () => {
-    setPdfLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (makeFilter) params.set('make', makeFilter);
-      if (modelFilter) params.set('model', modelFilter);
-      if (yearFilter) params.set('year', yearFilter);
-      if (dateFrom) params.set('dateFrom', dateFrom);
-      if (dateTo) params.set('dateTo', dateTo);
-      if (search) params.set('search', search);
-
-      const res = await fetch(`/api/export/pdf?${params.toString()}`);
-      if (!res?.ok) throw new Error('PDF generation failed');
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'ro-summary-report.pdf';
-      a.click();
-      URL.revokeObjectURL(url);
-
-      toast.success('PDF downloaded!');
-    } catch {
-      toast.error('Failed to generate PDF');
-    } finally {
-      setPdfLoading(false);
-    }
+  const exportPdf = useCallback(() => {
+    const params = new URLSearchParams();
+    if (makeFilter) params.set('make', makeFilter);
+    if (modelFilter) params.set('model', modelFilter);
+    if (yearFilter) params.set('year', yearFilter);
+    if (dateFrom) params.set('dateFrom', dateFrom);
+    if (dateTo) params.set('dateTo', dateTo);
+    if (search) params.set('search', search);
+    // Opens a print-ready report; the browser's Print dialog saves it as PDF.
+    window.open(`/api/export/pdf?${params.toString()}`, '_blank', 'noopener');
   }, [makeFilter, modelFilter, yearFilter, dateFrom, dateTo, search]);
 
   if (loading) {
@@ -228,9 +209,9 @@ export default function RecordsClient() {
             <Download className="h-4 w-4 mr-1" />
             CSV
           </Button>
-          <Button onClick={exportPdf} variant="outline" size="sm" disabled={pdfLoading}>
+          <Button onClick={exportPdf} variant="outline" size="sm">
             <FileText className="h-4 w-4 mr-1" />
-            {pdfLoading ? 'Generating...' : 'PDF'}
+            PDF
           </Button>
         </div>
       </div>
