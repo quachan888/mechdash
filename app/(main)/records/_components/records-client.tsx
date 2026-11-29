@@ -20,6 +20,7 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { fmtKey } from '@/lib/dates';
 
 interface RoJobLine {
   id: string;
@@ -78,7 +79,6 @@ export default function RecordsClient() {
   const [sortField, setSortField] = useState<string>('roCompletedDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
-  const [pdfLoading, setPdfLoading] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<RoRecord | null>(null);
 
   const perPage = 25;
@@ -175,34 +175,16 @@ export default function RecordsClient() {
     a.click();
   }, [makeFilter, modelFilter, yearFilter, dateFrom, dateTo, search]);
 
-  const exportPdf = useCallback(async () => {
-    setPdfLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (makeFilter) params.set('make', makeFilter);
-      if (modelFilter) params.set('model', modelFilter);
-      if (yearFilter) params.set('year', yearFilter);
-      if (dateFrom) params.set('dateFrom', dateFrom);
-      if (dateTo) params.set('dateTo', dateTo);
-      if (search) params.set('search', search);
-
-      const res = await fetch(`/api/export/pdf?${params.toString()}`);
-      if (!res?.ok) throw new Error('PDF generation failed');
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'ro-summary-report.pdf';
-      a.click();
-      URL.revokeObjectURL(url);
-
-      toast.success('PDF downloaded!');
-    } catch {
-      toast.error('Failed to generate PDF');
-    } finally {
-      setPdfLoading(false);
-    }
+  const exportPdf = useCallback(() => {
+    const params = new URLSearchParams();
+    if (makeFilter) params.set('make', makeFilter);
+    if (modelFilter) params.set('model', modelFilter);
+    if (yearFilter) params.set('year', yearFilter);
+    if (dateFrom) params.set('dateFrom', dateFrom);
+    if (dateTo) params.set('dateTo', dateTo);
+    if (search) params.set('search', search);
+    // Opens a print-ready report; the browser's Print dialog saves it as PDF.
+    window.open(`/api/export/pdf?${params.toString()}`, '_blank', 'noopener');
   }, [makeFilter, modelFilter, yearFilter, dateFrom, dateTo, search]);
 
   if (loading) {
@@ -217,7 +199,7 @@ export default function RecordsClient() {
     <div className="p-6 space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#1e3a5f]">Records</h1>
+          <h1 className="text-2xl font-bold text-[#1f3b63]">Records</h1>
           <p className="text-muted-foreground text-sm">
             {filtered?.length ?? 0} repair orders found
           </p>
@@ -228,9 +210,9 @@ export default function RecordsClient() {
             <Download className="h-4 w-4 mr-1" />
             CSV
           </Button>
-          <Button onClick={exportPdf} variant="outline" size="sm" disabled={pdfLoading}>
+          <Button onClick={exportPdf} variant="outline" size="sm">
             <FileText className="h-4 w-4 mr-1" />
-            {pdfLoading ? 'Generating...' : 'PDF'}
+            PDF
           </Button>
         </div>
       </div>
@@ -349,7 +331,7 @@ export default function RecordsClient() {
               {paged.map((r) => (
                 <tr key={r.id} className="border-t hover:bg-muted/30 transition-colors">
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {r.roCompletedDate ? new Date(r.roCompletedDate).toLocaleDateString() : ''}
+                    {fmtKey(r.roCompletedDate)}
                   </td>
 
                   <td className="px-3 py-2 font-mono text-xs">
@@ -433,7 +415,7 @@ export default function RecordsClient() {
                   <div className="text-xs text-muted-foreground">Completed Date</div>
                   <div className="font-medium">
                     {selectedRecord.roCompletedDate
-                      ? new Date(selectedRecord.roCompletedDate).toLocaleDateString()
+                      ? fmtKey(selectedRecord.roCompletedDate)
                       : ''}
                   </div>
                 </div>

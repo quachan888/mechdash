@@ -64,6 +64,7 @@ model RoJobLine {
 
   lineNumber       Int?
   jobDescription   String?   @db.Text
+  category         String?
   billedHours      Float     @default(0)
   laborSale        Float     @default(0)
   partsSale        Float     @default(0)
@@ -88,6 +89,7 @@ model HourlyRate {
   id            String   @id @default(cuid())
   rate          Float
   effectiveFrom DateTime
+  /// Not used for pay any more: a rate runs until the next one starts. Kept so old data isn't lost.
   effectiveTo   DateTime?
   description   String?
   userId        String?
@@ -115,20 +117,27 @@ model UploadHistory {
 }
 
 model Paycheck {
-  id            String   @id @default(cuid())
-  weekNumber    Int
-  year          Int
+  id            String    @id @default(cuid())
+  /// Day on the check.
   paycheckDate  DateTime
-  grossPay      Float    @default(0)
-  netPay        Float    @default(0)
-  hoursReceived Float    @default(0)
+  checkNumber   String?
+  /// Pay period the check covers (Sun–Sat at this shop).
+  periodStart   DateTime
+  periodEnd     DateTime
+  hoursReceived Float     @default(0)
+  grossPay      Float     @default(0)
+  deductions    Float     @default(0)
+  withholdings  Float     @default(0)
+  netPay        Float     @default(0)
   notes         String?
+  /// Legacy ISO week fields from the first paycheck tracker.
+  weekNumber    Int?
+  year          Int?
   userId        String?
-  user          User?    @relation(fields: [userId], references: [id])
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  user          User?     @relation(fields: [userId], references: [id])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  @@unique([weekNumber, year, userId], name: "week_year_user")
-  @@index([year])
-  @@index([userId])
+  @@index([userId, periodStart])
+  @@index([userId, paycheckDate])
 }

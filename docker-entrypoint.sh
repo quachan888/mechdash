@@ -36,8 +36,12 @@ if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
   echo "WARNING: Database not reachable after $MAX_RETRIES attempts. Starting server anyway..."
 fi
 
-echo "Applying database schema..."
-npx prisma db push --skip-generate || echo "WARNING: prisma db push failed, but continuing..."
+echo "Applying database migrations..."
+if ! sh ./scripts/migrate.sh; then
+  echo "ERROR: database migration failed. Not starting, so your data is not touched by a half-upgraded app."
+  echo "Restore from a backup or check the log above."
+  exit 1
+fi
 
 echo "Checking if database needs seeding..."
 node -e "
@@ -63,7 +67,10 @@ async function seedDefaultRate(userId) {
 
 async function main() {
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@mechdash.local';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123456';
+  const envPassword = process.env.ADMIN_PASSWORD;
+  const adminPassword = envPassword && envPassword !== 'admin123456'
+    ? envPassword
+    : require('crypto').randomBytes(9).toString('base64url');
   const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
 
   if (existingAdmin) {
@@ -92,6 +99,7 @@ async function main() {
 
     await seedDefaultRate(user.id);
     console.log('Admin user created: ' + adminEmail);
+    if (adminPassword !== envPassword) console.log('Generated admin password (change it after first login): ' + adminPassword);
     console.log('Default admin hourly rate created.');
   } else {
     console.log('Database already has ' + userCount + ' user(s), skipping admin user seed.');

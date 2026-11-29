@@ -28,8 +28,8 @@ export default function TopMakesChart({ data }: { data: MakeData[] }) {
       <BarChart data={data ?? []} layout="vertical" margin={{ top: 5, right: 80, left: 5, bottom: 5 }}>
         <defs>
           <linearGradient id="makesGradient" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#f97316" stopOpacity={0.8} />
-            <stop offset="100%" stopColor="#c2410c" stopOpacity={0.9} />
+            <stop offset="0%" stopColor="#2c4f80" stopOpacity={0.8} />
+            <stop offset="100%" stopColor="#1f3b63" stopOpacity={0.9} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />

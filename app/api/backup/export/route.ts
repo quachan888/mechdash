@@ -36,7 +36,7 @@ export async function GET() {
 
     const paychecks = await prisma.paycheck.findMany({
       where: { userId },
-      orderBy: [{ year: 'asc' }, { weekNumber: 'asc' }],
+      orderBy: { periodStart: 'asc' },
     });
 
     const uploadHistory = await prisma.uploadHistory.findMany({
@@ -45,7 +45,7 @@ export async function GET() {
     });
 
     const backup = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       user,
       data: {
@@ -71,6 +71,8 @@ export async function GET() {
         paychecks: paychecks.map((p) => ({
           ...p,
           paycheckDate: p.paycheckDate?.toISOString?.() ?? null,
+          periodStart: p.periodStart?.toISOString?.() ?? null,
+          periodEnd: p.periodEnd?.toISOString?.() ?? null,
           createdAt: p.createdAt?.toISOString?.() ?? null,
           updatedAt: p.updatedAt?.toISOString?.() ?? null,
         })),
@@ -85,7 +87,7 @@ export async function GET() {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Content-Disposition': `attachment; filename="mechdash-backup-${userId}.json"`,
+        'Content-Disposition': `attachment; filename="mechdash-backup-${new Date().toISOString().slice(0, 10)}.json"`,
         'Cache-Control': 'no-store',
       },
     });

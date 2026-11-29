@@ -2,17 +2,10 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { requireAdminId } from '@/lib/get-user';
 
-async function requireAdmin() {
-  const session = await getServerSession(authOptions);
-  const role = (session?.user as any)?.role;
-  const userId = (session?.user as any)?.id;
-  if (!userId || role !== 'admin') return null;
-  return userId;
-}
+const requireAdmin = requireAdminId;
 
 export async function GET() {
   try {

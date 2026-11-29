@@ -42,9 +42,9 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
       # Initial admin user
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@mechdash.local}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
-      # Optional AI service for PDF export
-      ABACUSAI_API_KEY: ${ABACUSAI_API_KEY:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Public sign up (first account is always allowed)
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
     ports:
       - "3000:3000"
 

@@ -203,10 +203,18 @@ docker compose up -d --build
 ```
 (This wipes the database.)
 
-**PDF export shows an error**
+**Forgot your password**
 
-PDF export uses an external AI service. It's optional — CSV export works without it.
-To enable it, set `ABACUSAI_API_KEY` in `.env` with a key from https://abacus.ai/.
+```bash
+docker exec -it mechdash-app node scripts/reset-password.js          # list accounts
+docker exec -it mechdash-app node scripts/reset-password.js EMAIL    # print a new random password
+```
+Sign in with the printed password, then change it in Settings.
+
+**PDF export**
+
+PDF export opens a print-ready report in a new tab. Use your browser's Print → Save as PDF.
+Nothing is sent to an outside service.
 
 ---
 
