@@ -54,7 +54,7 @@ export default function RoList({ ros, filter, onClear }: { ros: DashRo[]; filter
           </select>
         </div>
       </div>
-      <div className="-mx-1.5 max-h-[640px] overflow-auto">
+      <div className="-mx-1.5 max-h-[520px] overflow-auto">
         <table className="w-full border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-white text-xs text-slate-500">
             <tr className="[&>th]:border-b [&>th]:px-2.5 [&>th]:py-2 [&>th]:text-left [&>th]:font-semibold">

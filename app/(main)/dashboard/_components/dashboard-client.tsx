@@ -127,11 +127,20 @@ export default function DashboardClient({ ros, today, techName, currentRate }: {
             <Kpi label="Latest month" value={fmtMoney0(stats.m.e)} sub={stats.mo ? `${fmtHours(stats.m.h)} hrs · ${periodLabel(stats.mo, 'month')}` : '—'} />
           </KpiGrid>
 
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+            <Panel>
+              <WorkCalendar ros={inRange} latest={inRange[0]?.date ?? today} filter={filter} onPick={(k) => toggleFilter(k, 'day')} />
+            </Panel>
+            <Panel>
+              <RoList ros={listed} filter={filter} onClear={() => setFilter(null)} />
+            </Panel>
+          </div>
+
           <Panel>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-medium">Earnings by {period}</h2>
-                <p className="text-[13px] text-slate-500">Tap a bar to filter the repair orders below{period === 'day' ? ' · last 60 days shown' : ''}</p>
+                <p className="text-[13px] text-slate-500">Tap a bar to filter the repair orders above{period === 'day' ? ' · last 60 days shown' : ''}</p>
               </div>
               <Segmented
                 label="Group by"
@@ -144,14 +153,6 @@ export default function DashboardClient({ ros, today, techName, currentRate }: {
           </Panel>
 
           <PeriodTables ros={inRange} filter={filter} onPick={toggleFilter} />
-
-          <Panel>
-            <WorkCalendar ros={inRange} latest={inRange[0]?.date ?? today} filter={filter} onPick={(k) => toggleFilter(k, 'day')} />
-          </Panel>
-
-          <Panel>
-            <RoList ros={listed} filter={filter} onClear={() => setFilter(null)} />
-          </Panel>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Panel>
