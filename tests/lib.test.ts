@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { parseDateKey, weekStart, payPeriodStart, periodKey, toKey, addDays, endOfMonth } from '../lib/dates';
 import { rateSchedule, rateOn, parseMoney } from '../lib/pay';
-import { parsePaystub } from '../lib/paystub';
+import { parsePaystub, parsePaystubs } from '../lib/paystub';
+import { missingWeeks } from '../lib/paycheck-audit';
 
 assert.equal(parseDateKey('11/28/2026'), '2026-11-28');
 assert.equal(parseDateKey('1/2/26'), '2026-01-02');
@@ -115,3 +116,28 @@ assert.deepEqual(presetRange('last_week', '2026-11-29'), ['2026-11-16', '2026-11
 }
 
 console.log('range tests passed');
+
+// Several stubs in one PDF: one per page, a continuation page, a blank page and a repeat.
+{
+  const page = (n: string, d: string) => [`Pay Period: ${d} to ${d}`, `Check Date: ${d} Check #: ${n}`, 'Gross Earnings 100.00 900.00'];
+  const r = parsePaystubs([page('1', '3/1/26'), ['NET PAY 80.00 700.00'], [], page('2', '3/8/26'), page('1', '3/1/26')]);
+  assert.deepEqual(r.stubs.map((x) => [x.page, x.fields.checkNumber, x.fields.netPay]), [[1, '1', 80], [4, '2', undefined]]);
+  assert.equal(r.skipped, 1); // the repeated check #1 (blank page joined page 2's stub)
+}
+
+// Weeks with Tekmetric hours and no paycheck.
+{
+  const sched = rateSchedule([{ rate: 50, effectiveFrom: '2026-01-01' }]);
+  const ros = [
+    { date: '2026-03-02', hours: 10 }, // week of Sun 3/1: paid
+    { date: '2026-03-10', hours: 4 }, // week of Sun 3/8: missing
+    { date: '2026-03-12', hours: 0 },
+    { date: '2026-03-16', hours: 2 }, // week of Sun 3/15: check not due until 3/27
+  ];
+  const m = missingWeeks([{ periodStart: '2026-03-01', periodEnd: '2026-03-07' }], ros, sched, '2026-03-20');
+  assert.deepEqual(m, [
+    { start: '2026-03-15', end: '2026-03-21', checkDay: '2026-03-27', tekHours: 2, expected: 100, upcoming: true },
+    { start: '2026-03-08', end: '2026-03-14', checkDay: '2026-03-20', tekHours: 4, expected: 200, upcoming: false },
+  ]);
+  console.log('paystub + missing-week tests passed');
+}

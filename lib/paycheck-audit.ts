@@ -2,7 +2,7 @@
  * Paycheck audit: compares what each check paid with what Tekmetric says you earned in that pay
  * period (billed hours on ROs completed inside the period × the rate in effect on each RO's day).
  */
-import { toKey, type DateKey } from './dates';
+import { addDays, payPeriodStart, toKey, type DateKey } from './dates';
 import { rateOn, round2, type RateStep } from './pay';
 
 export type PaycheckIn = {
@@ -94,4 +94,43 @@ export function auditTotals(rows: AuditRow[]) {
     overTotal: over.reduce((s, r) => s + r.diff, 0),
     balance: c.reduce((s, r) => s + r.diff, 0), // > 0 paid more than Tekmetric overall
   };
+}
+
+export type MissingWeek = {
+  start: DateKey; // Sunday
+  end: DateKey; // Saturday
+  checkDay: DateKey; // the Friday after, when the check usually comes
+  tekHours: number;
+  expected: number;
+  upcoming: boolean; // the check isn't due yet
+};
+
+/**
+ * Sun–Sat pay weeks that have Tekmetric billed hours but no logged paycheck covering them,
+ * newest first. A week counts as covered when any paycheck's pay period overlaps it.
+ */
+export function missingWeeks(
+  paychecks: { periodStart: string; periodEnd: string }[],
+  ros: { date: DateKey; hours: number }[],
+  schedule: RateStep[],
+  today: DateKey
+): MissingWeek[] {
+  const weeks = new Map<DateKey, { h: number; e: number }>();
+  for (const r of ros) {
+    if (!(r.hours > 0)) continue;
+    const w = payPeriodStart(r.date);
+    const v = weeks.get(w) ?? { h: 0, e: 0 };
+    v.h += r.hours;
+    v.e += r.hours * rateOn(r.date, schedule);
+    weeks.set(w, v);
+  }
+  const periods = paychecks.map((p) => [toKey(p.periodStart), toKey(p.periodEnd)] as const);
+  const out: MissingWeek[] = [];
+  for (const [start, v] of weeks) {
+    const end = addDays(start, 6);
+    if (periods.some(([a, b]) => a <= end && b >= start)) continue;
+    const checkDay = addDays(end, 6);
+    out.push({ start, end, checkDay, tekHours: round2(v.h), expected: round2(v.e), upcoming: checkDay > today });
+  }
+  return out.sort((a, b) => (a.start < b.start ? 1 : -1));
 }

@@ -94,3 +94,28 @@ export function parsePaystub(lines: string[]): PaystubResult {
   }
   return { fields: f, warnings, found: Object.keys(f).length };
 }
+
+/**
+ * Read every pay stub in a PDF (one array of text rows per page). A page with a "Check Date"
+ * starts a new stub; a page without one is treated as the rest of the stub before it.
+ * Stubs without a gross amount are dropped, and a check number seen twice is kept once.
+ */
+export function parsePaystubs(pages: string[][]): { stubs: (PaystubResult & { page: number })[]; skipped: number } {
+  const groups: { page: number; lines: string[] }[] = [];
+  pages.forEach((lines, i) => {
+    const starts = lines.some((l) => /Check Date/i.test(l));
+    if (starts || !groups.length) groups.push({ page: i + 1, lines: [...lines] });
+    else groups[groups.length - 1]!.lines.push(...lines);
+  });
+  const seen = new Set<string>();
+  const stubs: (PaystubResult & { page: number })[] = [];
+  let skipped = 0;
+  for (const g of groups) {
+    const r = parsePaystub(g.lines);
+    const dup = r.fields.checkNumber != null && seen.has(r.fields.checkNumber);
+    if (r.found < 2 || r.fields.grossPay == null || dup) { skipped++; continue; }
+    if (r.fields.checkNumber) seen.add(r.fields.checkNumber);
+    stubs.push({ ...r, page: g.page });
+  }
+  return { stubs, skipped };
+}

@@ -3,9 +3,9 @@ export const dynamic = 'force-dynamic';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId } from '@/lib/get-user';
-import { toKey } from '@/lib/dates';
+import { toKey, todayKey } from '@/lib/dates';
 import { rateSchedule } from '@/lib/pay';
-import { auditPaychecks } from '@/lib/paycheck-audit';
+import { auditPaychecks, missingWeeks } from '@/lib/paycheck-audit';
 import { serializePaycheck } from '@/lib/paychecks';
 import PaychecksClient from './_components/paychecks-client';
 
@@ -19,11 +19,11 @@ export default async function PaychecksPage() {
     prisma.hourlyRate.findMany({ where: { userId }, orderBy: { effectiveFrom: 'asc' } }),
   ]);
 
-  const rows = auditPaychecks(
-    paychecks.map(serializePaycheck),
-    records.map((r) => ({ date: toKey(r.roCompletedDate), hours: r.billedHours ?? 0 })),
-    rateSchedule(rates)
-  );
+  const checks = paychecks.map(serializePaycheck);
+  const ros = records.map((r) => ({ date: toKey(r.roCompletedDate), hours: r.billedHours ?? 0 }));
+  const schedule = rateSchedule(rates);
+  const rows = auditPaychecks(checks, ros, schedule);
+  const missing = missingWeeks(checks, ros, schedule, todayKey());
 
-  return <PaychecksClient rows={rows} />;
+  return <PaychecksClient rows={rows} missing={missing} />;
 }
