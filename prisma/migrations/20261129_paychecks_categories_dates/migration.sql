@@ -38,6 +38,19 @@ CREATE INDEX IF NOT EXISTS "Paycheck_userId_periodStart_idx" ON "Paycheck"("user
 CREATE INDEX IF NOT EXISTS "Paycheck_userId_paycheckDate_idx" ON "Paycheck"("userId", "paycheckDate");
 
 -- 3. Store every calendar day as 12:00 UTC so it reads as the same day in any time zone.
+-- The old upload saved the time of day, so the same RO uploaded twice could be stored twice on one
+-- day (e.g. 05:00 and 17:00). Those become the same row at noon: keep the most recently updated
+-- copy (with its job lines) and drop the older duplicates, so hours are not counted twice.
+DELETE FROM "RoRecord" r
+USING (
+  SELECT id, row_number() OVER (
+           PARTITION BY "roNumber", "vehicleDescription", date_trunc('day', "roCompletedDate"), "userId"
+           ORDER BY "updatedAt" DESC, "createdAt" DESC, id DESC
+         ) AS n
+  FROM "RoRecord"
+) d
+WHERE r.id = d.id AND d.n > 1;
+
 UPDATE "RoRecord"     SET "roCompletedDate" = date_trunc('day', "roCompletedDate") + interval '12 hours';
 UPDATE "RoJobLine"    SET "roCompletedDate" = date_trunc('day', "roCompletedDate") + interval '12 hours';
 UPDATE "HourlyRate"   SET "effectiveFrom"   = date_trunc('day', "effectiveFrom") + interval '12 hours';
