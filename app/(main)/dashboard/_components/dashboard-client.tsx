@@ -7,7 +7,6 @@ import { RANGE_PRESETS, fmtKey, monthKey, periodKey, periodLabel, presetRange, w
 import { fmtHours, fmtMoney, fmtMoney0 } from '@/lib/pay';
 import EarningsChart from './earnings-chart';
 import PeriodTables from './period-tables';
-import CategoryDonut from './category-donut';
 import WorkCalendar from './work-calendar';
 import RoList from './ro-list';
 import TopMakesChart from './top-makes-chart';
@@ -146,16 +145,13 @@ export default function DashboardClient({ ros, today, techName, currentRate }: {
 
           <PeriodTables ros={inRange} filter={filter} onPick={toggleFilter} />
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-            <Panel>
-              <h2 className="font-medium">Earnings by job category</h2>
-              <p className="mb-3 text-[13px] text-slate-500">Share of billed hours</p>
-              <CategoryDonut ros={inRange} />
-            </Panel>
-            <Panel>
-              <WorkCalendar ros={inRange} latest={inRange[0]?.date ?? today} filter={filter} onPick={(k) => toggleFilter(k, 'day')} />
-            </Panel>
-          </div>
+          <Panel>
+            <WorkCalendar ros={inRange} latest={inRange[0]?.date ?? today} filter={filter} onPick={(k) => toggleFilter(k, 'day')} />
+          </Panel>
+
+          <Panel>
+            <RoList ros={listed} filter={filter} onClear={() => setFilter(null)} />
+          </Panel>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Panel>
@@ -167,10 +163,6 @@ export default function DashboardClient({ ros, today, techName, currentRate }: {
               <div className="h-[380px]">{topROs.length ? <TopRosChart data={topROs} /> : null}</div>
             </Panel>
           </div>
-
-          <Panel>
-            <RoList ros={listed} filter={filter} onClear={() => setFilter(null)} />
-          </Panel>
 
           <p className="pb-4 text-xs text-slate-500">
             {inRange.reduce((s, r) => s + r.jobs.length, 0).toLocaleString()} jobs · {fmtHours(stats.totH)} billed hrs. Pay = billed hours × the labor rate in effect on each RO&apos;s completed date (Settings), including jobs the shop didn&apos;t charge the customer for.
