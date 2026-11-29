@@ -6,37 +6,45 @@ import { Button } from '@/components/ui/button';
 import { Upload, FileText, CheckCircle, XCircle, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+type MapInfo = {
+  header: string[];
+  map: Record<string, number>;
+  missing: string[];
+  fields: { key: string; label: string; required: boolean }[];
+};
+
 export default function UploadClient() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [overrideDuplicates, setOverrideDuplicates] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [mapInfo, setMapInfo] = useState<MapInfo | null>(null);
+  const [mapping, setMapping] = useState<Record<string, number>>({});
+  const pending = useRef<{ text: string; name: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = useCallback(async (file: File | null | undefined) => {
-    if (!file) return;
-    if (!file?.name?.endsWith?.('.csv')) {
-      toast.error('Please upload a CSV file');
-      return;
-    }
+  const send = useCallback(async (text: string, name: string, map?: Record<string, number>) => {
     setUploading(true);
     setResult(null);
     try {
-      const text = await file.text();
       const res = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          csvText: text,
-          fileName: file?.name ?? 'upload.csv',
-          overrideDuplicates,
-        }),
+        body: JSON.stringify({ csvText: text, fileName: name, overrideDuplicates, mapping: map }),
       });
       const data = await res?.json?.();
+      if (res.status === 422 && data?.needsMapping) {
+        pending.current = { text, name };
+        setMapInfo(data);
+        setMapping(data.map ?? {});
+        toast.error(data.error);
+        return;
+      }
       if (res?.ok) {
+        setMapInfo(null);
         setResult(data);
         const action = overrideDuplicates ? 'replaced and reimported' : 'added';
-        toast.success(`Upload complete! ${data?.newRecords ?? 0} records ${action}.`);
+        toast.success(`Upload complete! ${data?.newRecords ?? 0} repair orders ${action}.`);
       } else {
         toast.error(data?.error ?? 'Upload failed');
       }
@@ -46,6 +54,16 @@ export default function UploadClient() {
       setUploading(false);
     }
   }, [overrideDuplicates]);
+
+  const handleFile = useCallback(async (file: File | null | undefined) => {
+    if (!file) return;
+    if (!file?.name?.toLowerCase?.().endsWith('.csv')) {
+      toast.error('Please upload a CSV file');
+      return;
+    }
+    setMapInfo(null);
+    await send(await file.text(), file?.name ?? 'upload.csv');
+  }, [send]);
 
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -110,16 +128,52 @@ export default function UploadClient() {
         </CardContent>
       </Card>
 
+      {mapInfo && (
+        <Card className="shadow-md border-amber-300">
+          <CardHeader><CardTitle className="text-base">Match your columns</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">We couldn&apos;t find every column automatically. Pick which column holds each value. RO date, RO number and billed hours are required.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {mapInfo.fields.map((f) => (
+                <label key={f.key} className="text-sm grid gap-1">
+                  <span>{f.label}{f.required ? ' *' : ''}</span>
+                  <select
+                    className="h-10 rounded-md border bg-white px-2"
+                    value={mapping[f.key] ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setMapping((m) => {
+                        const n = { ...m };
+                        if (v === '') delete n[f.key]; else n[f.key] = Number(v);
+                        return n;
+                      });
+                    }}
+                  >
+                    <option value="">— none —</option>
+                    {mapInfo.header.map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <Button
+              disabled={uploading}
+              onClick={() => pending.current && send(pending.current.text, pending.current.name, mapping)}
+              className="bg-amber-500 hover:bg-amber-600"
+            >Use these columns</Button>
+          </CardContent>
+        </Card>
+      )}
+
       {result && (
         <Card className="shadow-md">
           <CardHeader><CardTitle className="text-base">Upload Results</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               <StatBox icon={<FileText className="h-5 w-5 text-blue-500" />} label="Total Rows" value={String(result?.totalRows ?? 0)} />
-              <StatBox icon={<CheckCircle className="h-5 w-5 text-green-500" />} label="New Records" value={String(result?.newRecords ?? 0)} />
+              <StatBox icon={<CheckCircle className="h-5 w-5 text-green-500" />} label="Repair orders added" value={String(result?.newRecords ?? 0)} />
               <StatBox icon={<AlertTriangle className="h-5 w-5 text-amber-500" />} label="Duplicates" value={String(result?.duplicates ?? 0)} />
               <StatBox icon={<RefreshCw className="h-5 w-5 text-violet-500" />} label="Replaced" value={String(result?.overwritten ?? 0)} />
-              <StatBox icon={<XCircle className="h-5 w-5 text-red-500" />} label="Errors" value={String(result?.errors ?? 0)} />
+              <StatBox icon={<XCircle className="h-5 w-5 text-red-500" />} label="Rows skipped" value={String(result?.errors ?? 0)} />
             </div>
           </CardContent>
         </Card>
@@ -128,9 +182,9 @@ export default function UploadClient() {
       <Card className="shadow-sm">
         <CardContent className="p-5">
           <h3 className="font-medium mb-2">Expected CSV Format</h3>
-          <p className="text-sm text-muted-foreground mb-3">Your CSV should include these columns (from DMS export):</p>
+          <p className="text-sm text-muted-foreground mb-3">Tekmetric → Shop Dashboard → My Hours → pick a date range → Download CSV. Columns are found automatically; these are the ones used:</p>
           <div className="flex flex-wrap gap-2">
-            {['RO Completed Date', 'Repair Order Number', 'Vehicle Description', 'Billed Hours', 'Labor Sale', 'Parts Sale', 'Sublet Sale', 'Customer Name', 'Customer Number'].map((col: string) => (
+            {['RO Completed Date', 'Repair Order Number', 'Billed Hours', 'Job', 'Category Name', 'Customer Name', 'Vehicle Description', 'Labor Sales'].map((col: string) => (
               <span key={col} className="bg-muted px-2 py-1 rounded text-xs font-mono">{col}</span>
             ))}
           </div>

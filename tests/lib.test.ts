@@ -33,3 +33,26 @@ assert.equal(parseMoney('-$3'), -3);
 assert.equal(parseMoney(''), 0);
 assert.equal(parseMoney('1.5'), 1.5);
 console.log('lib tests passed');
+
+// --- CSV import ---
+import { parseTekmetricCsv, detectColumns } from '../lib/tekmetric-csv';
+{
+  const csv = 'RO Completed Date,Repair Order Number,Customer Name,Vehicle Description,Job,Category Name,Billed Hours,Labor Sales\n' +
+    '11-27-2026 11:48 EST,49706,"Patterson, D",2015 Porsche Panamera 4,"Brakes ""rear""",No Category,2.0,"$1,378.00"\n' +
+    '11-27-2026 11:48 EST,#49706,"Patterson, D",2015 Porsche Panamera 4,Inspection,Diagnostics,0.0,0.00\n' +
+    ',,,,,,,\n';
+  const p = parseTekmetricCsv(csv);
+  assert.deepEqual(p.missing, []);
+  assert.equal(p.lines.length, 2);
+  assert.equal(p.lines[0]!.date, '2026-11-27');
+  assert.equal(p.lines[0]!.labor, 1378);
+  assert.equal(p.lines[0]!.category, '');
+  assert.equal(p.lines[0]!.customer, 'Patterson, D');
+  assert.equal(p.lines[0]!.job, 'Brakes "rear"');
+  assert.equal(p.lines[1]!.ro, '49706');
+  assert.equal(p.lines[1]!.category, 'Diagnostics');
+  const m = detectColumns(['Date', 'RO #', 'Hours']);
+  assert.deepEqual(m, { date: 0, ro: 1, billed: 2 });
+  assert.deepEqual(parseTekmetricCsv('a,b\n1,2\n').missing, ['date', 'ro', 'billed']);
+}
+console.log('csv tests passed');
