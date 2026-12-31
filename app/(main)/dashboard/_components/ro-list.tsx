@@ -68,7 +68,7 @@ export default function RoList({ ros, filter, onClear }: { ros: DashRo[]; filter
                   <td className="whitespace-nowrap">{fmtKey(r.date)}</td>
                   <td className="whitespace-nowrap font-semibold tabular-nums text-[#1f3b63]">{r.ro}</td>
                   <td>{r.vehicle}</td>
-                  <td className="text-right tabular-nums">{r.hours.toFixed(1)}</td>
+                  <td className="text-right tabular-nums">{fmtHours(r.hours)}</td>
                   <td className="text-right font-semibold tabular-nums">{fmtMoney(r.earned)}</td>
                   <td>{r.customer}</td>
                 </tr>

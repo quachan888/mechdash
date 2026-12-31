@@ -1,6 +1,7 @@
 'use client';
 
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList } from 'recharts';
+import { fmtHours } from '@/lib/pay';
 
 interface TopRo {
   roNumber: string;
@@ -16,7 +17,7 @@ function CustomTooltip({ active, payload, label }: any) {
       <div className="bg-gray-900 text-white px-3 py-2 rounded-lg shadow-lg border border-gray-700 text-xs">
         <p className="font-semibold text-gray-300 mb-1">RO# {item?.roNumber}</p>
         <p className="text-purple-300">{item?.label}</p>
-        <p className="text-cyan-400">Hours: <span className="font-bold">{Number(item?.hours ?? 0).toFixed(1)}</span></p>
+        <p className="text-cyan-400">Hours: <span className="font-bold">{fmtHours(Number(item?.hours ?? 0))}</span></p>
         <p className="text-emerald-400">Earnings: <span className="font-bold">${Number(item?.earnings ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span></p>
       </div>
     );
