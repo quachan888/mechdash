@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Users, Plus, Trash2, KeyRound, UserCheck, UserX, Shield, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { fmtHours } from '@/lib/pay';
 
 interface UserInfo {
   id: string;
@@ -253,8 +254,8 @@ export default function AdminClient() {
                       </span>
                     </td>
                     <td className="py-2 px-2 text-right hidden sm:table-cell">{u.totalROs}</td>
-                    <td className="py-2 px-2 text-right hidden sm:table-cell">{u.monthlyHours.toFixed(1)}</td>
-                    <td className="py-2 px-2 text-right hidden md:table-cell">{u.yearlyHours.toFixed(1)}</td>
+                    <td className="py-2 px-2 text-right hidden sm:table-cell">{fmtHours(u.monthlyHours)}</td>
+                    <td className="py-2 px-2 text-right hidden md:table-cell">{fmtHours(u.yearlyHours)}</td>
                     <td className="py-2 px-2 text-right hidden md:table-cell font-medium text-emerald-700">${u.avgEarningPerDay.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
                     <td className="py-2 px-2 text-center hidden md:table-cell text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
                     <td className="py-2 px-2 text-center hidden lg:table-cell text-xs">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : 'Never'}</td>
